@@ -1,142 +1,219 @@
+// Orders service - Business logic for order processing
+// Orchestrates API calls, parsing, validation, and file saving
+
 import { Page } from 'playwright';
 import fs from 'fs/promises';
 import path from 'path';
-import { Order, ScrapingResult } from '../types/order';
-import { config } from '../config/env';
-import { logger } from '../utils/logger';
-import { OrdersScraper } from '../scrapers/orders.scraper';
+import { ApiClientService } from './api-client.service';
+import { loggingService } from './logging.service';
+import { Order, ScrapingResult, ApiFilters } from '../types/order.types';
+import { OrderSchema } from '../models/order.model';
+import { ApplicationError } from '../errors/application.error';
+import { ERROR_CODES, HTTP_STATUS, TIMEOUTS } from '../config/constants.config';
+import { config } from '../config/environment.config';
+import { cleanHtml } from '../utils/html.util';
+import { formatEpochToDate, formatDateForFilename, getCurrentTimestamp } from '../utils/date.util';
+import { getErrorMessage } from '../utils/error.util';
 
 export class OrdersService {
-  private scraper: OrdersScraper;
+  private apiClient: ApiClientService;
 
   constructor(page: Page) {
-    this.scraper = new OrdersScraper(page);
+    this.apiClient = new ApiClientService(page);
   }
 
-  async fetchOrders(): Promise<ScrapingResult> {
-    const startTime = Date.now();
-    let lastError: Error | null = null;
-
-    for (let attempt = 1; attempt <= config.scraper.retryAttempts; attempt++) {
-      try {
-        logger.info(`Fetch attempt ${attempt}/${config.scraper.retryAttempts}`);
-
-        const orders = await this.scraper.scrapeOrders();
-
-        const result: ScrapingResult = {
-          success: true,
-          orders,
-          scrapedAt: new Date().toISOString(),
-          totalOrders: orders.length,
-        };
-
-        logger.info(`Successfully fetched ${orders.length} orders in ${Date.now() - startTime}ms`);
-        return result;
-      } catch (error) {
-        lastError = error instanceof Error ? error : new Error('Unknown error');
-        logger.warn(`Attempt ${attempt} failed: ${lastError.message}`);
-
-        if (attempt < config.scraper.retryAttempts) {
-          logger.info(`Waiting ${config.scraper.retryDelay}ms before retry...`);
-          await this.delay(config.scraper.retryDelay);
-        }
-      }
-    }
-
-    return {
-      success: false,
-      orders: [],
-      scrapedAt: new Date().toISOString(),
-      totalOrders: 0,
-      error: lastError?.message || 'Max retries exceeded',
-    };
-  }
-
-  async fetchOrderDetails(orderNumber: string): Promise<Order | null> {
-    for (let attempt = 1; attempt <= config.scraper.retryAttempts; attempt++) {
-      try {
-        logger.info(`Fetching order ${orderNumber} (attempt ${attempt}/${config.scraper.retryAttempts})`);
-        const order = await this.scraper.scrapeOrderDetails(orderNumber);
-        return order;
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        logger.warn(`Failed to fetch order ${orderNumber}: ${errorMessage}`);
-
-        if (attempt < config.scraper.retryAttempts) {
-          await this.delay(config.scraper.retryDelay);
-        }
-      }
-    }
-
-    return null;
-  }
-
-  async saveToFile(result: ScrapingResult): Promise<string> {
-    const outputDir = config.output.directory;
-    const filename = config.output.filename;
-    const filepath = path.resolve(outputDir, filename);
-
+  /**
+   * Parses raw API data row into Order object
+   */
+  private parseOrderRow(row: unknown[]): Order {
     try {
-      // Ensure output directory exists
-      await fs.mkdir(outputDir, { recursive: true });
+      // Extract and convert epoch timestamp
+      const orderTimestamp = parseInt(String(row[26] || '0'), 10);
+      const orderDate = formatEpochToDate(orderTimestamp);
+
+      const order: Order = {
+        orderId: String(row[0] || ''),
+        orderNumber: String(row[25] || ''),
+        buyerName: String(row[32] || ''),
+        phone: '', // Not available in API response
+        deliveryAddress: cleanHtml(String(row[33] || '')),
+        orderDate: orderDate || '',
+        deliveryDate: String(row[27] || ''),
+        deliveryTime: cleanHtml(String(row[28] || '')),
+        deliveryStatus: String(row[31] || ''),
+        price: String(row[34] || ''),
+      };
+
+      // Validate with Zod schema
+      return OrderSchema.parse(order);
+    } catch (error) {
+      throw new ApplicationError(
+        'Failed to parse order row',
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.VALIDATION_ERROR,
+        false,
+        { row, error }
+      );
+    }
+  }
+
+  /**
+   * Parses all order rows
+   */
+  private parseOrders(rawData: unknown[][]): Order[] {
+    const orders: Order[] = [];
+    const errors: Array<{ index: number; error: string }> = [];
+
+    for (let i = 0; i < rawData.length; i++) {
+      try {
+        const order = this.parseOrderRow(rawData[i]);
+        orders.push(order);
+      } catch (error) {
+        const errorMessage = getErrorMessage(error);
+        errors.push({ index: i, error: errorMessage });
+        loggingService.warn(`Failed to parse order at index ${i}`, { error: errorMessage });
+      }
+    }
+
+    if (errors.length > 0) {
+      loggingService.warn(`Failed to parse ${errors.length} orders out of ${rawData.length}`);
+    }
+
+    loggingService.info(`Successfully parsed ${orders.length} orders`);
+    return orders;
+  }
+
+  /**
+   * Saves orders to JSON file
+   */
+  private async saveToFile(result: ScrapingResult): Promise<string> {
+    try {
+      // Create output directory if it doesn't exist
+      await fs.mkdir(config.output.directory, { recursive: true });
+
+      // Generate filename with timestamp
+      const timestamp = formatDateForFilename();
+      const filename = `recent_orders_fetch_${timestamp}.json`;
+      const filepath = path.resolve(config.output.directory, filename);
 
       // Write JSON file
       const jsonContent = JSON.stringify(result, null, 2);
       await fs.writeFile(filepath, jsonContent, 'utf-8');
 
-      logger.info(`Orders saved to: ${filepath}`);
+      loggingService.info(`Orders saved to: ${filepath}`);
       return filepath;
     } catch (error) {
-      logger.error(`Failed to save orders: ${error instanceof Error ? error.message : 'Unknown error'}`);
-      throw error;
+      throw new ApplicationError(
+        'Failed to save orders to file',
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.API_ERROR,
+        false,
+        error
+      );
     }
   }
 
-  async saveWithTimestamp(result: ScrapingResult): Promise<string> {
-    const outputDir = config.output.directory;
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const filename = `orders-${timestamp}.json`;
-    const filepath = path.resolve(outputDir, filename);
-
+  /**
+   * Navigates to orders page
+   */
+  async navigateToOrdersPage(page: Page): Promise<void> {
     try {
-      await fs.mkdir(outputDir, { recursive: true });
-      const jsonContent = JSON.stringify(result, null, 2);
-      await fs.writeFile(filepath, jsonContent, 'utf-8');
-
-      logger.info(`Orders saved to: ${filepath}`);
-      return filepath;
+      loggingService.info('Navigating to orders page...');
+      
+      // Wait for main menu
+      await page.waitForSelector('#top-menu-main', { 
+        state: 'visible', 
+        timeout: TIMEOUTS.ELEMENT_VISIBLE 
+      });
+      loggingService.debug('Main menu loaded');
+      
+      // Execute JavaScript to show manage_orders menu
+      await page.evaluate(() => {
+        (window as any).show_top_menu('manage_orders');
+      });
+      loggingService.debug('Manage orders menu triggered');
+      
+      // Wait for submenu to appear
+      await page.waitForSelector('#top-menu-manage_orders', { 
+        state: 'visible', 
+        timeout: TIMEOUTS.ELEMENT_VISIBLE 
+      });
+      loggingService.debug('Manage orders submenu visible');
+      
+      // Click View Orders button
+      await page.locator('.button[path="manage_orders/orders"]').click();
+      loggingService.debug('View Orders button clicked');
+      
+      // Wait for page to load
+      await page.waitForTimeout(TIMEOUTS.NAVIGATION);
+      loggingService.info('Orders page loaded successfully');
     } catch (error) {
-      logger.error(`Failed to save orders: ${error instanceof Error ? error.message : 'Unknown error'}`);
-      throw error;
+      throw new ApplicationError(
+        'Failed to navigate to orders page',
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.NAVIGATION_ERROR,
+        true,
+        error
+      );
     }
   }
 
-  printOrders(orders: Order[]): void {
-    if (orders.length === 0) {
-      logger.info('No orders found');
-      return;
+  /**
+   * Fetches and processes all orders
+   */
+  async fetchOrders(filters: Partial<ApiFilters> = {}): Promise<ScrapingResult> {
+    try {
+      loggingService.info('Starting order fetch process...');
+
+      // Step 1: Get total count
+      const totalRows = await this.apiClient.getTotalOrdersCount(filters);
+
+      if (totalRows === 0) {
+        const result: ScrapingResult = {
+          success: true,
+          orders: [],
+          scrapedAt: getCurrentTimestamp(),
+          totalOrders: 0,
+        };
+
+        await this.saveToFile(result);
+        return result;
+      }
+
+      // Step 2: Fetch all orders
+      const rawData = await this.apiClient.fetchAllOrders(totalRows, filters);
+
+      // Step 3: Parse orders
+      const orders = this.parseOrders(rawData);
+
+      // Step 4: Create result
+      const result: ScrapingResult = {
+        success: true,
+        orders,
+        scrapedAt: getCurrentTimestamp(),
+        totalOrders: orders.length,
+      };
+
+      // Step 5: Save to file
+      await this.saveToFile(result);
+
+      loggingService.info('Order fetch process completed successfully', {
+        totalOrders: orders.length,
+      });
+
+      return result;
+    } catch (error) {
+      if (error instanceof ApplicationError) {
+        throw error;
+      }
+
+      throw new ApplicationError(
+        `Order fetch failed: ${getErrorMessage(error)}`,
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.API_ERROR,
+        true,
+        error
+      );
     }
-
-    console.log('\n' + '='.repeat(80));
-    console.log('SCRAPED ORDERS');
-    console.log('='.repeat(80));
-
-    orders.forEach((order, index) => {
-      console.log(`\n--- Order ${index + 1} ---`);
-      console.log(`  Order Number:     ${order.orderNumber || 'N/A'}`);
-      console.log(`  Buyer Name:       ${order.buyerName || 'N/A'}`);
-      console.log(`  Phone:            ${order.phone || 'N/A'}`);
-      console.log(`  Delivery Address: ${order.deliveryAddress || 'N/A'}`);
-      console.log(`  Order Date:       ${order.orderDate || 'N/A'}`);
-      console.log(`  Delivery Date:    ${order.deliveryDate || 'N/A'}`);
-    });
-
-    console.log('\n' + '='.repeat(80));
-    console.log(`Total Orders: ${orders.length}`);
-    console.log('='.repeat(80) + '\n');
-  }
-
-  private delay(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
   }
 }

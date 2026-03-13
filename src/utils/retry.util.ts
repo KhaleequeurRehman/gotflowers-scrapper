@@ -1,5 +1,3 @@
-import { logger } from './logger';
-
 export interface RetryOptions {
   attempts: number;
   delay: number;
@@ -21,14 +19,10 @@ export async function withRetry<T>(
       lastError = error instanceof Error ? error : new Error(String(error));
 
       if (attempt === attempts) {
-        logger.error(`All ${attempts} attempts failed`);
         throw lastError;
       }
 
       const waitTime = backoff === 'exponential' ? delay * Math.pow(2, attempt - 1) : delay;
-
-      logger.warn(`Attempt ${attempt}/${attempts} failed: ${lastError.message}`);
-      logger.info(`Retrying in ${waitTime}ms...`);
 
       if (onRetry) {
         onRetry(lastError, attempt);
