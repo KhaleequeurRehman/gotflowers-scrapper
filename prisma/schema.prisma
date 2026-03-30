@@ -23,3 +23,27 @@ model ScrapeLog {
   
   @@map("scraping_logs")
 }
+
+model Order {
+  id                Int      @id @default(autoincrement())
+  orderId           String
+  orderNumber       String   @unique
+  orderStatus       String
+  orderType         String
+  hasNotes          String
+  deliverTo         Json
+  pickup            Json
+  billTo            Json
+  delivery          Json
+  orderPlaced       Json
+  products          Json
+  pricing           Json
+  greetingMessage   String   @db.Text
+  instructions      String   @db.Text
+  instructions2     String   @db.Text
+  payment           Json
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  @@map("orders")
+}

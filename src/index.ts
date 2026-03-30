@@ -112,7 +112,13 @@ class GotFlowersScraper {
       // Step 3: Fetch orders
       const result = await this.ordersService.fetchOrders();
 
-      // Step 4: Log success to database
+      // Step 4: Fetch order details for all orders
+      if (result.success && result.orders.length > 0) {
+        loggingService.info('Fetching order details...');
+        await this.ordersService.fetchOrderDetails(result.orders);
+      }
+
+      // Step 5: Log success to database
       const completedAt = new Date();
       await loggingService.logSuccessfulScrape(
         result.totalOrders,

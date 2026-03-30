@@ -3,13 +3,14 @@
 
 import { Page } from 'playwright';
 import { loggingService } from './logging.service';
-import { ApiResponse, ApiFilters } from '../types/order.types';
+import { ApiResponse, ApiFilters, OrderDetailApiResponse } from '../types/order.types';
 import { ApiResponseSchema } from '../models/order.model';
 import { ApplicationError } from '../errors/application.error';
 import { ERROR_CODES, HTTP_STATUS, API_CONFIG } from '../config/constants.config';
 import { withRetry } from '../utils/retry.util';
 import { config } from '../config/environment.config';
 import { getCurrentDateForApi } from '../utils/date.util';
+import { getErrorMessage } from '../utils/error.util';
 
 export class ApiClientService {
   private page: Page;
@@ -163,5 +164,77 @@ export class ApiClientService {
     }
 
     return response.data.data;
+  }
+
+  /**
+   * Fetches order details for a specific order
+   */
+  async getOrderDetails(orderId: string): Promise<OrderDetailApiResponse> {
+    return withRetry(
+      async () => {
+        try {
+          loggingService.debug(`Fetching details for order ${orderId}...`);
+
+          const response = await this.page.evaluate(async (params: { apiUrl: string; orderId: string }) => {
+            const formData = new URLSearchParams();
+            formData.append('order_id', params.orderId);
+            formData.append('options', JSON.stringify({
+              barcode: 0,
+              add: 0,
+              print: 0,
+              resend: 0,
+              viewing: 1,
+              actions: 1,
+            }));
+
+            const res = await fetch(params.apiUrl, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+              },
+              body: formData.toString(),
+            });
+
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+            }
+
+            return await res.json();
+          }, { apiUrl: API_CONFIG.ORDER_DETAILS_URL, orderId });
+
+          // Validate response structure
+          if (!response || !response.data) {
+            throw new ApplicationError(
+              'Invalid order details response: missing data',
+              HTTP_STATUS.INTERNAL_SERVER_ERROR,
+              ERROR_CODES.VALIDATION_ERROR,
+              false,
+              { orderId, response }
+            );
+          }
+
+          return response as OrderDetailApiResponse;
+        } catch (error) {
+          throw new ApplicationError(
+            `Order details fetch failed: ${getErrorMessage(error)}`,
+            HTTP_STATUS.INTERNAL_SERVER_ERROR,
+            ERROR_CODES.API_ERROR,
+            true,
+            { orderId, error }
+          );
+        }
+      },
+      {
+        attempts: config.scraper.retryAttempts,
+        delay: config.scraper.retryDelay,
+        backoff: 'exponential',
+        onRetry: (error, attempt) => {
+          loggingService.warn(`Order details retry ${attempt}/${config.scraper.retryAttempts}`, {
+            orderId,
+            error: error.message,
+          });
+        },
+      }
+    );
   }
 }

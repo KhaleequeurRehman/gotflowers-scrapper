@@ -4,22 +4,27 @@
 import { Page } from 'playwright';
 import fs from 'fs/promises';
 import path from 'path';
+import { format } from 'date-fns';
 import { ApiClientService } from './api-client.service';
 import { loggingService } from './logging.service';
-import { Order, ScrapingResult, ApiFilters } from '../types/order.types';
-import { OrderSchema } from '../models/order.model';
+import { Order, ScrapingResult, ApiFilters, OrderDetail, OrderDetailsResult, OrderDetailApiResponse } from '../types/order.types';
+import { OrderSchema, OrderDetailSchema } from '../models/order.model';
 import { ApplicationError } from '../errors/application.error';
 import { ERROR_CODES, HTTP_STATUS, TIMEOUTS } from '../config/constants.config';
 import { config } from '../config/environment.config';
 import { cleanHtml } from '../utils/html.util';
 import { formatEpochToDate, formatDateForFilename, getCurrentTimestamp } from '../utils/date.util';
 import { getErrorMessage } from '../utils/error.util';
+import { OrdersRepository } from '../database/repositories/orders.repository';
+import { prisma } from '../config/database.config';
 
 export class OrdersService {
   private apiClient: ApiClientService;
+  private ordersRepository: OrdersRepository;
 
   constructor(page: Page) {
     this.apiClient = new ApiClientService(page);
+    this.ordersRepository = new OrdersRepository(prisma);
   }
 
   /**
@@ -209,6 +214,279 @@ export class OrdersService {
 
       throw new ApplicationError(
         `Order fetch failed: ${getErrorMessage(error)}`,
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.API_ERROR,
+        true,
+        error
+      );
+    }
+  }
+
+  /**
+   * Transforms order status code to human-readable text
+   */
+  private transformOrderStatus(status: string): string {
+    const statusMap: Record<string, string> = {
+      '1': 'New',
+    };
+    return statusMap[status] || status;
+  }
+
+  /**
+   * Transforms payment method code to human-readable text
+   */
+  private transformPaymentMethod(method: string): string {
+    const methodMap: Record<string, string> = {
+      '1': 'Credit Card',
+      '2': 'House',
+      '-8': 'Imported Transaction',
+    };
+    return methodMap[method] || method;
+  }
+
+  /**
+   * Constructs delivery time string from API data
+   */
+  private constructDeliveryTime(data: Record<string, any>): string {
+    const when = data.delivery_time_when || '';
+    
+    if (when === '5') {
+      return 'Anytime';
+    }
+    
+    if (when === '2') {
+      const hour = data.delivery_time_hour || '';
+      const minute = data.delivery_time_minute || '';
+      const meridiem = data.delivery_time_meridiem || '';
+      return `At ${hour}:${minute} ${meridiem}`;
+    }
+    
+    if (when === '8') {
+      const hour = data.delivery_time_hour || '';
+      const minute = data.delivery_time_minute || '';
+      const meridiem = data.delivery_time_meridiem || '';
+      const hour2 = data.delivery_time_hour2 || '';
+      const minute2 = data.delivery_time_minute2 || '';
+      const meridiem2 = data.delivery_time_meridiem2 || '';
+      return `Between ${hour}:${minute} ${meridiem} and ${hour2}:${minute2} ${meridiem2}`;
+    }
+    
+    return '';
+  }
+
+  /**
+   * Extracts last 4 digits from payment HTML
+   */
+  private extractLast4(html: string): string {
+    const match = html.match(/\*+(\d{4})/);
+    return match ? match[1] : '';
+  }
+
+  /**
+   * Parses order detail API response into OrderDetail object
+   */
+  private parseOrderDetail(orderId: string, response: OrderDetailApiResponse): OrderDetail {
+    try {
+      const data = response.data;
+
+      // Transform epoch to date and time
+      const buydate = parseInt(String(data.buydate || '0'), 10);
+      const orderPlacedDate = buydate > 0 ? format(new Date(buydate * 1000), 'MM/dd/yyyy') : '';
+      const orderPlacedTime = buydate > 0 ? format(new Date(buydate * 1000), 'hh:mm a') : '';
+
+      // Parse products
+      const products = (data.products || []).map((product: any) => ({
+        id: String(product.id || ''),
+        name: String(product.name || ''),
+        sku: String(product.sku || ''),
+        quantity: String(product.quantity || ''),
+        unitPrice: String(product.price || ''),
+        discount: String(product.discount_amount || ''),
+        totalPrice: String(product.total_price || ''),
+        upgrade: String(product.upgrade_label || ''),
+        thumbnail: String(product.thumbnail || ''),
+      }));
+
+      // Calculate subtotal
+      const subtotal = products.reduce((sum: number, p: any) => {
+        return sum + parseFloat(p.totalPrice || '0');
+      }, 0).toFixed(2);
+
+      const orderDetail: OrderDetail = {
+        orderId: String(data.id || orderId),
+        orderNumber: String(data.pordernum || ''),
+        orderStatus: this.transformOrderStatus(String(data.order_status || '')),
+        orderType: String(data.desttype || ''),
+        hasNotes: String(data.i_has_notes || '0'),
+        
+        deliverTo: {
+          name: String(data.delfullname || ''),
+          careOf: String(data.delcare || ''),
+          address1: String(data.deladd1 || ''),
+          address2: String(data.deladd2 || ''),
+          city: String(data.delcity || ''),
+          state: String(data.delstate || ''),
+          zip: String(data.delzip || ''),
+          country: String(data.countrycode || ''),
+          homePhone: String(data.deltel || ''),
+          cellPhone: String(data.delcell || ''),
+          email: String(data.delemail || ''),
+        },
+        
+        pickup: {
+          name: String(data.pickup_name || ''),
+          phone: String(data.pickup_cell || ''),
+        },
+        
+        billTo: {
+          name: String(data.buyerfull || ''),
+          careOf: String(data.buyercare || ''),
+          address1: String(data.buyeradd1 || ''),
+          address2: String(data.buyeradd2 || ''),
+          city: String(data.buyercity || ''),
+          state: String(data.buyerstate || ''),
+          zip: String(data.buyerzip || ''),
+          country: String(data.buyercountry || ''),
+          email: String(data.buyeremail || ''),
+          homePhone: String(data.buyertel || ''),
+          workPhone: String(data.buywork || ''),
+          cellPhone: String(data.buycell || ''),
+        },
+        
+        delivery: {
+          date: String(data.deldate || ''),
+          type: String(data.desttype || ''),
+          time: this.constructDeliveryTime(data),
+        },
+        
+        orderPlaced: {
+          station: String(data.station_id || ''),
+          employee: String(data.employee || ''),
+          date: orderPlacedDate,
+          time: orderPlacedTime,
+        },
+        
+        products,
+        
+        pricing: {
+          subtotal,
+          deliveryFees: String(data.deltotal || ''),
+          salesTax: String(data.salestax || ''),
+          total: String(data.total || ''),
+        },
+        
+        greetingMessage: String(data.cardmsg || ''),
+        instructions: String(data.delinst || ''),
+        instructions2: String(data.delinst2 || ''),
+        
+        payment: {
+          method: this.transformPaymentMethod(String(data.payment_type || '')),
+          last4: this.extractLast4(response.html || ''),
+          houseAccountName: String(data.houseacct_name || ''),
+          houseAccountNumber: String(data.houseacct_num || ''),
+          houseAccountContact: String(data.houseacct_contact || ''),
+          houseAccountContactNumber: String(data.houseacct_contact_number || ''),
+          houseAccountAuthority: String(data.houseacct_approving_authority || ''),
+        },
+      };
+
+      // Validate with Zod schema
+      return OrderDetailSchema.parse(orderDetail);
+    } catch (error) {
+      throw new ApplicationError(
+        'Failed to parse order detail',
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.VALIDATION_ERROR,
+        false,
+        { orderId, error }
+      );
+    }
+  }
+
+  /**
+   * Saves order details to JSON file
+   */
+  private async saveOrderDetailsToFile(result: OrderDetailsResult): Promise<string> {
+    try {
+      // Create output directory if it doesn't exist
+      await fs.mkdir(config.output.directory, { recursive: true });
+
+      // Generate filename with timestamp
+      const timestamp = formatDateForFilename();
+      const filename = `order_details_${timestamp}.json`;
+      const filepath = path.resolve(config.output.directory, filename);
+
+      // Write JSON file
+      const jsonContent = JSON.stringify(result, null, 2);
+      await fs.writeFile(filepath, jsonContent, 'utf-8');
+
+      loggingService.info(`Order details saved to: ${filepath}`);
+      return filepath;
+    } catch (error) {
+      throw new ApplicationError(
+        'Failed to save order details to file',
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.API_ERROR,
+        false,
+        error
+      );
+    }
+  }
+
+  /**
+   * Fetches and processes order details for all orders
+   */
+  async fetchOrderDetails(orders: Order[]): Promise<OrderDetailsResult> {
+    try {
+      loggingService.info(`Starting order details fetch for ${orders.length} orders...`);
+
+      const orderDetails: OrderDetail[] = [];
+      const errors: Array<{ orderId: string; error: string }> = [];
+
+      for (let i = 0; i < orders.length; i++) {
+        const order = orders[i];
+        try {
+          loggingService.debug(`Fetching details for order ${i + 1}/${orders.length}: ${order.orderId}`);
+          
+          const response = await this.apiClient.getOrderDetails(order.orderId);
+          const detail = this.parseOrderDetail(order.orderId, response);
+          orderDetails.push(detail);
+          
+          loggingService.debug(`Successfully fetched details for order ${order.orderId}`);
+        } catch (error) {
+          const errorMessage = getErrorMessage(error);
+          errors.push({ orderId: order.orderId, error: errorMessage });
+          loggingService.warn(`Failed to fetch details for order ${order.orderId}`, { error: errorMessage });
+        }
+      }
+
+      if (errors.length > 0) {
+        loggingService.warn(`Failed to fetch details for ${errors.length} orders out of ${orders.length}`);
+      }
+
+      loggingService.info(`Successfully fetched details for ${orderDetails.length} orders`);
+
+      const result: OrderDetailsResult = {
+        success: true,
+        orderDetails,
+        scrapedAt: getCurrentTimestamp(),
+        totalDetails: orderDetails.length,
+      };
+
+      // Save to JSON file
+      await this.saveOrderDetailsToFile(result);
+
+      // Save to database
+      await this.ordersRepository.upsertOrders(orderDetails);
+
+      return result;
+    } catch (error) {
+      if (error instanceof ApplicationError) {
+        throw error;
+      }
+
+      throw new ApplicationError(
+        `Order details fetch failed: ${getErrorMessage(error)}`,
         HTTP_STATUS.INTERNAL_SERVER_ERROR,
         ERROR_CODES.API_ERROR,
         true,

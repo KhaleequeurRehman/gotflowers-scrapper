@@ -54,3 +54,104 @@ export interface ApiFilters {
   address_value: string;
   salesperson: string;
 }
+
+export interface OrderDetail {
+  orderId: string;
+  orderNumber: string;
+  orderStatus: string;
+  orderType: string;
+  hasNotes: string;
+  
+  deliverTo: {
+    name: string;
+    careOf: string;
+    address1: string;
+    address2: string;
+    city: string;
+    state: string;
+    zip: string;
+    country: string;
+    homePhone: string;
+    cellPhone: string;
+    email: string;
+  };
+  
+  pickup: {
+    name: string;
+    phone: string;
+  };
+  
+  billTo: {
+    name: string;
+    careOf: string;
+    address1: string;
+    address2: string;
+    city: string;
+    state: string;
+    zip: string;
+    country: string;
+    email: string;
+    homePhone: string;
+    workPhone: string;
+    cellPhone: string;
+  };
+  
+  delivery: {
+    date: string;
+    type: string;
+    time: string;
+  };
+  
+  orderPlaced: {
+    station: string;
+    employee: string;
+    date: string;
+    time: string;
+  };
+  
+  products: Array<{
+    id: string;
+    name: string;
+    sku: string;
+    quantity: string;
+    unitPrice: string;
+    discount: string;
+    totalPrice: string;
+    upgrade: string;
+    thumbnail: string;
+  }>;
+  
+  pricing: {
+    subtotal: string;
+    deliveryFees: string;
+    salesTax: string;
+    total: string;
+  };
+  
+  greetingMessage: string;
+  instructions: string;
+  instructions2: string;
+  
+  payment: {
+    method: string;
+    last4: string;
+    houseAccountName: string;
+    houseAccountNumber: string;
+    houseAccountContact: string;
+    houseAccountContactNumber: string;
+    houseAccountAuthority: string;
+  };
+}
+
+export interface OrderDetailApiResponse {
+  html: string;
+  data: Record<string, any>;
+}
+
+export interface OrderDetailsResult {
+  success: boolean;
+  orderDetails: OrderDetail[];
+  scrapedAt: string;
+  totalDetails: number;
+  error?: string;
+}

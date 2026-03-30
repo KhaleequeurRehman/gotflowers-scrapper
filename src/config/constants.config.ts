@@ -3,8 +3,8 @@
 
 export const TIMEOUTS = {
   PAGE_LOAD: 30000,
-  ELEMENT_VISIBLE: 10000,
-  NAVIGATION: 15000,
+  ELEMENT_VISIBLE: 30000,
+  NAVIGATION: 30000,
   API_REQUEST: 20000,
   DEVICE_REGISTRATION: 500,
   LOGIN_VERIFICATION: 2000,
@@ -27,6 +27,7 @@ export const BROWSER_CONFIG = {
 
 export const API_CONFIG = {
   BASE_URL: 'https://gotadmin.florist/thefiles/ajax/dynamicTables/get_orders.php',
+  ORDER_DETAILS_URL: 'https://gotadmin.florist/thefiles/ajax/get_order_details.php',
   INITIAL_LIMIT: 10,
   SORT_FIELD: '25',
   MODE: 'today',
