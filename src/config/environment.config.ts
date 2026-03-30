@@ -47,6 +47,9 @@ const envSchema = z.object({
   
   // Database configuration
   DATABASE_URL: z.string().url('Invalid DATABASE_URL'),
+
+  // Onfleet configuration
+  ONFLEET_API_KEY: z.string().min(1, 'ONFLEET_API_KEY is required'),
   
   // Logging
   LOG_LEVEL: z
@@ -94,6 +97,9 @@ export const config: AppConfig = {
   },
   database: {
     url: env.DATABASE_URL,
+  },
+  onfleet: {
+    apiKey: env.ONFLEET_API_KEY,
   },
   logLevel: env.LOG_LEVEL,
 };

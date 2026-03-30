@@ -4,6 +4,7 @@
 import { browserService } from './services/browser.service';
 import { AuthService } from './services/auth.service';
 import { OrdersService } from './services/orders.service';
+import { OnfleetService } from './services/onfleet.service';
 import { loggingService } from './services/logging.service';
 import { connectDatabase, disconnectDatabase } from './config/database.config';
 import { ApplicationError } from './errors/application.error';
@@ -15,6 +16,7 @@ import { config } from './config/environment.config';
 class GotFlowersScraper {
   private authService: AuthService | null = null;
   private ordersService: OrdersService | null = null;
+  private onfleetService: OnfleetService = new OnfleetService();
   private isRunning: boolean = false;
 
   /**
@@ -115,7 +117,19 @@ class GotFlowersScraper {
       // Step 4: Fetch order details for all orders
       if (result.success && result.orders.length > 0) {
         loggingService.info('Fetching order details...');
-        await this.ordersService.fetchOrderDetails(result.orders);
+        const orderDetails = await this.ordersService.fetchOrderDetails(result.orders);
+
+        // Step 5: Create Onfleet tasks for each order
+        if (orderDetails.success && orderDetails.orderDetails.length > 0) {
+          loggingService.info('Creating Onfleet tasks...');
+          const taskResults = await Promise.allSettled(
+            orderDetails.orderDetails.map((order) => this.onfleetService.createTask(order))
+          );
+
+          const succeeded = taskResults.filter((r) => r.status === 'fulfilled' && r.value.success).length;
+          const failed = taskResults.length - succeeded;
+          loggingService.info(`Onfleet tasks: ${succeeded} created, ${failed} failed`);
+        }
       }
 
       // Step 5: Log success to database

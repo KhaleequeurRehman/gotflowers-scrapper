@@ -22,10 +22,15 @@ export interface DatabaseConfig {
   url: string;
 }
 
+export interface OnfleetConfig {
+  apiKey: string;
+}
+
 export interface AppConfig {
   gotflowers: GotFlowersConfig;
   scraper: ScraperConfig;
   output: OutputConfig;
   database: DatabaseConfig;
+  onfleet: OnfleetConfig;
   logLevel: string;
 }

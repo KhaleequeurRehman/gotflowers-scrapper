@@ -51,6 +51,13 @@ export const ERROR_CODES = {
   NAVIGATION_ERROR: 'NAVIGATION_ERROR',
 } as const;
 
+export const ONFLEET_CONFIG = {
+  BASE_URL: 'https://onfleet.com/api/v2',
+  ENDPOINTS: {
+    TASKS: '/tasks',
+  },
+} as const;
+
 export const HTTP_STATUS = {
   BAD_REQUEST: 400,
   UNAUTHORIZED: 401,
