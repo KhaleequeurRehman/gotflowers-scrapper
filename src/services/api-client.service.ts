@@ -39,7 +39,7 @@ export class ApiClientService {
       'filters[occasion]': filters.occasion || '-1',
       'filters[id]': filters.id || '',
       'filters[type]': filters.type || '',
-      'filters[pod]': filters.pod || '',
+      'filters[pod]': filters.pod || 'delivery',
       'filters[address]': filters.address || '-1',
       'filters[address_part]': filters.address_part || 'name',
       'filters[address_value]': filters.address_value || '',
