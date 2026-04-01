@@ -18,6 +18,7 @@ export interface ScrapingResult {
   orders: Order[];
   scrapedAt: string;
   totalOrders: number;
+  totalRows?: number; // cumulative total from API, used for incremental offset tracking
   error?: string;
 }
 

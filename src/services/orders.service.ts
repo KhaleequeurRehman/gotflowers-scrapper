@@ -16,15 +16,18 @@ import { cleanHtml } from '../utils/html.util';
 import { formatEpochToDate, formatDateForFilename, getCurrentTimestamp } from '../utils/date.util';
 import { getErrorMessage } from '../utils/error.util';
 import { OrdersRepository } from '../database/repositories/orders.repository';
+import { LogsRepository } from '../database/repositories/logs.repository';
 import { prisma } from '../config/database.config';
 
 export class OrdersService {
   private apiClient: ApiClientService;
   private ordersRepository: OrdersRepository;
+  private logsRepository: LogsRepository;
 
   constructor(page: Page) {
     this.apiClient = new ApiClientService(page);
     this.ordersRepository = new OrdersRepository(prisma);
+    this.logsRepository = new LogsRepository();
   }
 
   /**
@@ -170,7 +173,10 @@ export class OrdersService {
     try {
       loggingService.info('Starting order fetch process...');
 
-      // Step 1: Get total count
+      // Today's date string used for scrape log scoping e.g. "2026-03-31"
+      const scrapeDate = new Date().toISOString().split('T')[0];
+
+      // Step 1: Get total count from API (scoped to today)
       const totalRows = await this.apiClient.getTotalOrdersCount(filters);
 
       if (totalRows === 0) {
@@ -179,31 +185,64 @@ export class OrdersService {
           orders: [],
           scrapedAt: getCurrentTimestamp(),
           totalOrders: 0,
+          totalRows: 0,
         };
-
         await this.saveToFile(result);
         return result;
       }
 
-      // Step 2: Fetch all orders
-      const rawData = await this.apiClient.fetchAllOrders(totalRows, filters);
+      // Step 2: Check last successful run for today to compute incremental offset
+      const lastSuccessfulLog = await this.logsRepository.findLastSuccessfulForDate(scrapeDate);
+      const lastKnownTotal = lastSuccessfulLog?.totalOrders ?? 0;
+      const newOrdersCount = totalRows - lastKnownTotal;
+
+      let rawData: unknown[][];
+
+      if (newOrdersCount === 0) {
+        // Nothing changed since last run
+        loggingService.info(`No new orders since last run today (total: ${totalRows})`);
+        return {
+          success: true,
+          orders: [],
+          scrapedAt: getCurrentTimestamp(),
+          totalOrders: 0,
+          totalRows,
+        };
+      } else if (newOrdersCount > 0) {
+        // Normal case: new orders are always at the top (API is newest-first)
+        // fetch only the delta from position 1
+        loggingService.info(`Fetching ${newOrdersCount} new orders (total: ${totalRows}, last known: ${lastKnownTotal})`);
+        rawData = await this.apiClient.fetchAllOrders(newOrdersCount, filters, 1);
+      } else {
+        // Count dropped — possible cancellations, fetch all fresh and sync DB
+        loggingService.warn(`Order count dropped from ${lastKnownTotal} to ${totalRows} — fetching all and syncing DB`);
+        rawData = await this.apiClient.fetchAllOrders(totalRows, filters, 1);
+      }
 
       // Step 3: Parse orders
       const orders = this.parseOrders(rawData);
 
-      // Step 4: Create result
+      // Step 4: If count dropped, sync DB by deleting orders no longer in API
+      if (newOrdersCount < 0) {
+        const freshOrderNumbers = orders.map((o) => o.orderNumber);
+        await this.ordersRepository.deleteOrdersNotInForToday(freshOrderNumbers);
+      }
+
+      // Step 5: Build result
       const result: ScrapingResult = {
         success: true,
         orders,
         scrapedAt: getCurrentTimestamp(),
         totalOrders: orders.length,
+        totalRows,
       };
 
-      // Step 5: Save to file
+      // Step 6: Save to file
       await this.saveToFile(result);
 
       loggingService.info('Order fetch process completed successfully', {
-        totalOrders: orders.length,
+        newOrders: orders.length,
+        totalRows,
       });
 
       return result;

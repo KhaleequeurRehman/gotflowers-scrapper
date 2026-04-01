@@ -134,15 +134,15 @@ export class ApiClientService {
   /**
    * Fetches all orders data
    */
-  async fetchAllOrders(totalRows: number, filters: Partial<ApiFilters> = {}): Promise<unknown[][]> {
+  async fetchAllOrders(totalRows: number, filters: Partial<ApiFilters> = {}, start: number = 1): Promise<unknown[][]> {
     if (totalRows === 0) {
       loggingService.info('No orders to fetch');
       return [];
     }
 
-    loggingService.info(`Fetching all ${totalRows} orders...`);
+    loggingService.info(`Fetching ${totalRows} orders from offset ${start}...`);
 
-    const url = this.buildApiUrl(1, totalRows, filters);
+    const url = this.buildApiUrl(start, totalRows, filters);
     const response = await this.fetchWithRetry(url);
 
     // Validate response structure

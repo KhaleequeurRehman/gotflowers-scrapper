@@ -92,6 +92,30 @@ export class LogsRepository {
   }
 
   /**
+   * Finds the last successful scrape log for a specific date
+   * Used to determine the offset for incremental order fetching within the same day
+   */
+  async findLastSuccessfulForDate(scrapeDate: string): Promise<ScrapeLog | null> {
+    try {
+      return await prisma.scrapeLog.findFirst({
+        where: {
+          status: 'success',
+          context: { path: ['scrapeDate'], equals: scrapeDate },
+        },
+        orderBy: { completedAt: 'desc' },
+      });
+    } catch (error) {
+      throw new ApplicationError(
+        'Failed to fetch last successful scrape log for date',
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.DATABASE_ERROR,
+        false,
+        { scrapeDate, originalError: error instanceof Error ? error.message : 'Unknown' }
+      );
+    }
+  }
+
+  /**
    * Finds scrape logs by status
    */
   async findByStatus(status: string, limit: number = 100): Promise<ScrapeLog[]> {

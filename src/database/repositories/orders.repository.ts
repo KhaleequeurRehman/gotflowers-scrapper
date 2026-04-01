@@ -96,6 +96,38 @@ export class OrdersRepository {
   }
 
   /**
+   * Deletes orders created today whose orderNumber is not in the provided list
+   * Used to sync DB when API count drops (cancellations)
+   */
+  async deleteOrdersNotInForToday(orderNumbers: string[]): Promise<number> {
+    try {
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+
+      const endOfDay = new Date();
+      endOfDay.setHours(23, 59, 59, 999);
+
+      const result = await this.prisma.order.deleteMany({
+        where: {
+          createdAt: { gte: startOfDay, lte: endOfDay },
+          orderNumber: { notIn: orderNumbers },
+        },
+      });
+
+      loggingService.info(`Deleted ${result.count} cancelled orders from DB`);
+      return result.count;
+    } catch (error) {
+      throw new ApplicationError(
+        `Failed to delete cancelled orders: ${getErrorMessage(error)}`,
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.DATABASE_ERROR,
+        false,
+        error
+      );
+    }
+  }
+
+  /**
    * Get order by orderNumber
    */
   async getOrderByOrderNumber(orderNumber: string): Promise<any | null> {
