@@ -50,7 +50,7 @@ export class OnfleetService {
         `Onfleet API error: ${response.status} ${errorText}`,
         response.status,
         ERROR_CODES.API_ERROR,
-        response.status >= 500,
+        response.status >= 500 || response.status === 429,
         { url, method, status: response.status }
       );
     }
@@ -64,7 +64,7 @@ export class OnfleetService {
   private buildTaskPayload(order: OrderDetail): OnfleetCreateTaskPayload {
     const { deliverTo, delivery } = order;
 
-    // Build unparsed address string
+    // Address
     const addressParts = [
       deliverTo.address1,
       deliverTo.address2,
@@ -74,8 +74,17 @@ export class OnfleetService {
     ].filter(Boolean);
     const unparsedAddress = addressParts.join(', ');
 
-    // Phone priority: cellPhone → homePhone
-    const phone = deliverTo.cellPhone || deliverTo.homePhone;
+    // Name
+    const name = deliverTo.name;
+
+    // Phone priority: cellPhone → homePhone → workPhone, strip non-digits, fallback to default if invalid
+    const rawPhone = deliverTo.cellPhone || deliverTo.homePhone || deliverTo.workPhone;
+    const digitsOnly = rawPhone.replace(/\D/g, '');
+    const phone = digitsOnly.length >= 10 ? digitsOnly : '12345678910';
+
+    if (digitsOnly.length < 10) {
+      loggingService.warn(`Order ${order.orderNumber} — no valid phone found, using default`);
+    }
 
     // Combine delivery instructions
     const notesParts = [order.instructions, order.instructions2].filter(Boolean);
@@ -95,7 +104,7 @@ export class OnfleetService {
       },
       recipients: [
         {
-          name: deliverTo.name,
+          name,
           phone,
           skipSMSNotifications: false,
         },

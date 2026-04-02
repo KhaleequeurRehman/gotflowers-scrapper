@@ -2,18 +2,15 @@
 // Orchestrates API calls, parsing, validation, and file saving
 
 import { Page } from 'playwright';
-import fs from 'fs/promises';
-import path from 'path';
 import { format } from 'date-fns';
 import { ApiClientService } from './api-client.service';
 import { loggingService } from './logging.service';
-import { Order, ScrapingResult, ApiFilters, OrderDetail, OrderDetailsResult, OrderDetailApiResponse } from '../types/order.types';
+import { Order, ScrapingResult, ApiFilters, OrderDetail, OrderDetailApiResponse } from '../types/order.types';
 import { OrderSchema, OrderDetailSchema } from '../models/order.model';
 import { ApplicationError } from '../errors/application.error';
+import { formatEpochToDate, getCurrentTimestamp } from '../utils/date.util';
 import { ERROR_CODES, HTTP_STATUS, TIMEOUTS } from '../config/constants.config';
-import { config } from '../config/environment.config';
 import { cleanHtml } from '../utils/html.util';
-import { formatEpochToDate, formatDateForFilename, getCurrentTimestamp } from '../utils/date.util';
 import { getErrorMessage } from '../utils/error.util';
 import { OrdersRepository } from '../database/repositories/orders.repository';
 import { LogsRepository } from '../database/repositories/logs.repository';
@@ -92,36 +89,6 @@ export class OrdersService {
   }
 
   /**
-   * Saves orders to JSON file
-   */
-  private async saveToFile(result: ScrapingResult): Promise<string> {
-    try {
-      // Create output directory if it doesn't exist
-      await fs.mkdir(config.output.directory, { recursive: true });
-
-      // Generate filename with timestamp
-      const timestamp = formatDateForFilename();
-      const filename = `recent_orders_fetch_${timestamp}.json`;
-      const filepath = path.resolve(config.output.directory, filename);
-
-      // Write JSON file
-      const jsonContent = JSON.stringify(result, null, 2);
-      await fs.writeFile(filepath, jsonContent, 'utf-8');
-
-      loggingService.info(`Orders saved to: ${filepath}`);
-      return filepath;
-    } catch (error) {
-      throw new ApplicationError(
-        'Failed to save orders to file',
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.API_ERROR,
-        false,
-        error
-      );
-    }
-  }
-
-  /**
    * Navigates to orders page
    */
   async navigateToOrdersPage(page: Page): Promise<void> {
@@ -173,25 +140,14 @@ export class OrdersService {
     try {
       loggingService.info('Starting order fetch process...');
 
-      // Today's date string used for scrape log scoping e.g. "2026-03-31"
       const scrapeDate = new Date().toISOString().split('T')[0];
 
-      // Step 1: Get total count from API (scoped to today)
       const totalRows = await this.apiClient.getTotalOrdersCount(filters);
 
       if (totalRows === 0) {
-        const result: ScrapingResult = {
-          success: true,
-          orders: [],
-          scrapedAt: getCurrentTimestamp(),
-          totalOrders: 0,
-          totalRows: 0,
-        };
-        await this.saveToFile(result);
-        return result;
+        return { success: true, orders: [], scrapedAt: getCurrentTimestamp(), totalOrders: 0, totalRows: 0 };
       }
 
-      // Step 2: Check last successful run for today to compute incremental offset
       const lastSuccessfulLog = await this.logsRepository.findLastSuccessfulForDate(scrapeDate);
       const lastKnownTotal = lastSuccessfulLog?.totalOrders ?? 0;
       const newOrdersCount = totalRows - lastKnownTotal;
@@ -199,57 +155,28 @@ export class OrdersService {
       let rawData: unknown[][];
 
       if (newOrdersCount === 0) {
-        // Nothing changed since last run
         loggingService.info(`No new orders since last run today (total: ${totalRows})`);
-        return {
-          success: true,
-          orders: [],
-          scrapedAt: getCurrentTimestamp(),
-          totalOrders: 0,
-          totalRows,
-        };
+        return { success: true, orders: [], scrapedAt: getCurrentTimestamp(), totalOrders: 0, totalRows };
       } else if (newOrdersCount > 0) {
-        // Normal case: new orders are always at the top (API is newest-first)
-        // fetch only the delta from position 1
         loggingService.info(`Fetching ${newOrdersCount} new orders (total: ${totalRows}, last known: ${lastKnownTotal})`);
         rawData = await this.apiClient.fetchAllOrders(newOrdersCount, filters, 1);
       } else {
-        // Count dropped — possible cancellations, fetch all fresh and sync DB
         loggingService.warn(`Order count dropped from ${lastKnownTotal} to ${totalRows} — fetching all and syncing DB`);
         rawData = await this.apiClient.fetchAllOrders(totalRows, filters, 1);
       }
 
-      // Step 3: Parse orders
       const orders = this.parseOrders(rawData);
 
-      // Step 4: If count dropped, sync DB by deleting orders no longer in API
       if (newOrdersCount < 0) {
         const freshOrderNumbers = orders.map((o) => o.orderNumber);
         await this.ordersRepository.deleteOrdersNotInForToday(freshOrderNumbers);
       }
 
-      // Step 5: Build result
-      const result: ScrapingResult = {
-        success: true,
-        orders,
-        scrapedAt: getCurrentTimestamp(),
-        totalOrders: orders.length,
-        totalRows,
-      };
+      loggingService.info('Order fetch process completed successfully', { newOrders: orders.length, totalRows });
 
-      // Step 6: Save to file
-      await this.saveToFile(result);
-
-      loggingService.info('Order fetch process completed successfully', {
-        newOrders: orders.length,
-        totalRows,
-      });
-
-      return result;
+      return { success: true, orders, scrapedAt: getCurrentTimestamp(), totalOrders: orders.length, totalRows };
     } catch (error) {
-      if (error instanceof ApplicationError) {
-        throw error;
-      }
+      if (error instanceof ApplicationError) throw error;
 
       throw new ApplicationError(
         `Order fetch failed: ${getErrorMessage(error)}`,
@@ -369,6 +296,7 @@ export class OrdersService {
           country: String(data.countrycode || ''),
           homePhone: String(data.deltel || ''),
           cellPhone: String(data.delcell || ''),
+          workPhone: String(data.delwork || ''),
           email: String(data.delemail || ''),
         },
         
@@ -417,6 +345,7 @@ export class OrdersService {
         greetingMessage: String(data.cardmsg || ''),
         instructions: String(data.delinst || ''),
         instructions2: String(data.delinst2 || ''),
+        onfleetTaskId: '', // set after successful Onfleet task creation
         
         payment: {
           method: this.transformPaymentMethod(String(data.payment_type || '')),
@@ -430,7 +359,7 @@ export class OrdersService {
       };
 
       // Validate with Zod schema
-      return OrderDetailSchema.parse(orderDetail);
+      return OrderDetailSchema.parse(orderDetail) as OrderDetail;
     } catch (error) {
       throw new ApplicationError(
         'Failed to parse order detail',
@@ -443,39 +372,10 @@ export class OrdersService {
   }
 
   /**
-   * Saves order details to JSON file
-   */
-  private async saveOrderDetailsToFile(result: OrderDetailsResult): Promise<string> {
-    try {
-      // Create output directory if it doesn't exist
-      await fs.mkdir(config.output.directory, { recursive: true });
-
-      // Generate filename with timestamp
-      const timestamp = formatDateForFilename();
-      const filename = `order_details_${timestamp}.json`;
-      const filepath = path.resolve(config.output.directory, filename);
-
-      // Write JSON file
-      const jsonContent = JSON.stringify(result, null, 2);
-      await fs.writeFile(filepath, jsonContent, 'utf-8');
-
-      loggingService.info(`Order details saved to: ${filepath}`);
-      return filepath;
-    } catch (error) {
-      throw new ApplicationError(
-        'Failed to save order details to file',
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.API_ERROR,
-        false,
-        error
-      );
-    }
-  }
-
-  /**
    * Fetches and processes order details for all orders
+   * Returns parsed OrderDetail array without DB save — caller handles DB after Onfleet task creation
    */
-  async fetchOrderDetails(orders: Order[]): Promise<OrderDetailsResult> {
+  async fetchOrderDetails(orders: Order[]): Promise<OrderDetail[]> {
     try {
       loggingService.info(`Starting order details fetch for ${orders.length} orders...`);
 
@@ -486,11 +386,9 @@ export class OrdersService {
         const order = orders[i];
         try {
           loggingService.debug(`Fetching details for order ${i + 1}/${orders.length}: ${order.orderId}`);
-          
           const response = await this.apiClient.getOrderDetails(order.orderId);
           const detail = this.parseOrderDetail(order.orderId, response);
           orderDetails.push(detail);
-          
           loggingService.debug(`Successfully fetched details for order ${order.orderId}`);
         } catch (error) {
           const errorMessage = getErrorMessage(error);
@@ -504,21 +402,7 @@ export class OrdersService {
       }
 
       loggingService.info(`Successfully fetched details for ${orderDetails.length} orders`);
-
-      const result: OrderDetailsResult = {
-        success: true,
-        orderDetails,
-        scrapedAt: getCurrentTimestamp(),
-        totalDetails: orderDetails.length,
-      };
-
-      // Save to JSON file
-      await this.saveOrderDetailsToFile(result);
-
-      // Save to database
-      await this.ordersRepository.upsertOrders(orderDetails);
-
-      return result;
+      return orderDetails;
     } catch (error) {
       if (error instanceof ApplicationError) {
         throw error;
@@ -534,3 +418,4 @@ export class OrdersService {
     }
   }
 }
+

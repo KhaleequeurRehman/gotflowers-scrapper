@@ -74,6 +74,7 @@ export interface OrderDetail {
     country: string;
     homePhone: string;
     cellPhone: string;
+    workPhone: string;
     email: string;
   };
   
@@ -132,6 +133,7 @@ export interface OrderDetail {
   greetingMessage: string;
   instructions: string;
   instructions2: string;
+  onfleetTaskId: string;
   
   payment: {
     method: string;

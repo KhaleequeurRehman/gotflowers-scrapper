@@ -42,6 +42,7 @@ model Order {
   instructions      String   @db.Text
   instructions2     String   @db.Text
   payment           Json
+  onfleetTaskId     String
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
   

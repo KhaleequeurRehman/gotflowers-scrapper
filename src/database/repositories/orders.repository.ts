@@ -16,8 +16,8 @@ export class OrdersRepository {
   }
 
   /**
-   * Upserts order (insert or update if exists)
-   * Deduplication based on orderNumber
+   * Upserts order with onfleetTaskId
+   * Only called after successful Onfleet task creation
    */
   async upsertOrder(orderDetail: OrderDetail): Promise<void> {
     try {
@@ -39,6 +39,7 @@ export class OrdersRepository {
           instructions: orderDetail.instructions,
           instructions2: orderDetail.instructions2,
           payment: orderDetail.payment as any,
+          onfleetTaskId: orderDetail.onfleetTaskId,
         },
         create: {
           orderId: orderDetail.orderId,
@@ -57,6 +58,7 @@ export class OrdersRepository {
           instructions: orderDetail.instructions,
           instructions2: orderDetail.instructions2,
           payment: orderDetail.payment as any,
+          onfleetTaskId: orderDetail.onfleetTaskId,
         },
       });
 
@@ -68,29 +70,6 @@ export class OrdersRepository {
         ERROR_CODES.DATABASE_ERROR,
         false,
         { orderNumber: orderDetail.orderNumber, error }
-      );
-    }
-  }
-
-  /**
-   * Bulk upsert orders
-   */
-  async upsertOrders(orderDetails: OrderDetail[]): Promise<void> {
-    try {
-      loggingService.info(`Upserting ${orderDetails.length} orders to database...`);
-
-      for (const orderDetail of orderDetails) {
-        await this.upsertOrder(orderDetail);
-      }
-
-      loggingService.info(`Successfully upserted ${orderDetails.length} orders`);
-    } catch (error) {
-      throw new ApplicationError(
-        `Failed to bulk upsert orders: ${getErrorMessage(error)}`,
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.DATABASE_ERROR,
-        false,
-        error
       );
     }
   }

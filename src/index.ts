@@ -12,11 +12,14 @@ import { ScrapingResult } from './types/order.types';
 import { withRetry } from './utils/retry.util';
 import { getErrorMessage } from './utils/error.util';
 import { config } from './config/environment.config';
+import { OrdersRepository } from './database/repositories/orders.repository';
+import { prisma } from './config/database.config';
 
 class GotFlowersScraper {
   private authService: AuthService | null = null;
   private ordersService: OrdersService | null = null;
   private onfleetService: OnfleetService = new OnfleetService();
+  private ordersRepository: OrdersRepository = new OrdersRepository(prisma);
   private isRunning: boolean = false;
 
   /**
@@ -114,23 +117,29 @@ class GotFlowersScraper {
       // Step 3: Fetch orders
       const result = await this.ordersService.fetchOrders();
 
-      // Step 4: Fetch order details for all orders
+      // Step 4: Fetch order details and create Onfleet tasks
       if (result.success && result.orders.length > 0) {
         loggingService.info('Fetching order details...');
-       
         const orderDetails = await this.ordersService.fetchOrderDetails(result.orders);
 
-        // Step 5: Create Onfleet tasks for each order
-        if (orderDetails.success && orderDetails.orderDetails.length > 0) {
-          loggingService.info('Creating Onfleet tasks...');
-          const taskResults = await Promise.allSettled(
-            orderDetails.orderDetails.map((order) => this.onfleetService.createTask(order))
-          );
+        // Step 5: For each order — create Onfleet task then upsert to DB with taskId on success
+        const failedOrderNumbers: string[] = [];
 
-          const succeeded = taskResults.filter((r) => r.status === 'fulfilled' && r.value.success).length;
-          const failed = taskResults.length - succeeded;
-          loggingService.info(`Onfleet tasks: ${succeeded} created, ${failed} failed`);
+        for (const order of orderDetails) {
+          const taskResult = await this.onfleetService.createTask(order);
+
+          if (taskResult.success && taskResult.task) {
+            await this.ordersRepository.upsertOrder({ ...order, onfleetTaskId: taskResult.task.id });
+          } else {
+            failedOrderNumbers.push(order.orderNumber);
+          }
         }
+
+        if (failedOrderNumbers.length > 0) {
+          loggingService.error(`Onfleet task creation failed for orders: ${failedOrderNumbers.join(', ')}`);
+        }
+
+        loggingService.info(`Onfleet tasks: ${orderDetails.length - failedOrderNumbers.length} created, ${failedOrderNumbers.length} failed`);
       }
 
       // Step 6: Log success to database — store cumulative totalRows and scrapeDate so next run can compute offset

@@ -58,6 +58,7 @@ export const OrderDetailSchema = z.object({
     country: z.string().default(''),
     homePhone: z.string().default(''),
     cellPhone: z.string().default(''),
+    workPhone: z.string().default(''),
     email: z.string().default(''),
   }),
   
@@ -116,6 +117,7 @@ export const OrderDetailSchema = z.object({
   greetingMessage: z.string().default(''),
   instructions: z.string().default(''),
   instructions2: z.string().default(''),
+  onfleetTaskId: z.string().default(''),
   
   payment: z.object({
     method: z.string().default(''),
