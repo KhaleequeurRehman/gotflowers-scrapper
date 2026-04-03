@@ -17,9 +17,9 @@ export class LogsRepository {
         data: {
           status: data.status,
           totalOrders: data.totalOrders,
+          scrapeDate: data.scrapeDate,
           errorMessage: data.errorMessage,
           errorCode: data.errorCode,
-          context: data.context as any || {},
           startedAt: data.startedAt,
           completedAt: data.completedAt,
         },
@@ -98,10 +98,7 @@ export class LogsRepository {
   async findLastSuccessfulForDate(scrapeDate: string): Promise<ScrapeLog | null> {
     try {
       return await prisma.scrapeLog.findFirst({
-        where: {
-          status: 'success',
-          context: { path: ['scrapeDate'], equals: scrapeDate },
-        },
+        where: { status: 'success', scrapeDate },
         orderBy: { completedAt: 'desc' },
       });
     } catch (error) {

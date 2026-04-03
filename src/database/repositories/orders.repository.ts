@@ -1,7 +1,7 @@
 // Orders repository - Database operations for orders
 // Handles CRUD operations with deduplication
 
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, Order } from '@prisma/client';
 import { OrderDetail } from '../../types/order.types';
 import { loggingService } from '../../services/logging.service';
 import { ApplicationError } from '../../errors/application.error';
@@ -21,45 +21,30 @@ export class OrdersRepository {
    */
   async upsertOrder(orderDetail: OrderDetail): Promise<void> {
     try {
+      const data = {
+        orderId: orderDetail.orderId,
+        orderStatus: orderDetail.orderStatus,
+        recipientName: orderDetail.deliverTo.name,
+        recipientPhone: orderDetail.deliverTo.cellPhone || orderDetail.deliverTo.homePhone || orderDetail.deliverTo.workPhone,
+        recipientEmail: orderDetail.deliverTo.email,
+        deliveryAddress1: orderDetail.deliverTo.address1,
+        deliveryAddress2: orderDetail.deliverTo.address2,
+        deliveryCity: orderDetail.deliverTo.city,
+        deliveryState: orderDetail.deliverTo.state,
+        deliveryZip: orderDetail.deliverTo.zip,
+        deliveryDate: orderDetail.delivery.date,
+        deliveryTime: orderDetail.delivery.time,
+        totalAmount: orderDetail.pricing.total,
+        greetingMessage: orderDetail.greetingMessage,
+        instructions: orderDetail.instructions,
+        instructions2: orderDetail.instructions2,
+        onfleetTaskId: orderDetail.onfleetTaskId,
+      };
+
       await this.prisma.order.upsert({
         where: { orderNumber: orderDetail.orderNumber },
-        update: {
-          orderId: orderDetail.orderId,
-          orderStatus: orderDetail.orderStatus,
-          orderType: orderDetail.orderType,
-          hasNotes: orderDetail.hasNotes,
-          deliverTo: orderDetail.deliverTo as any,
-          pickup: orderDetail.pickup as any,
-          billTo: orderDetail.billTo as any,
-          delivery: orderDetail.delivery as any,
-          orderPlaced: orderDetail.orderPlaced as any,
-          products: orderDetail.products as any,
-          pricing: orderDetail.pricing as any,
-          greetingMessage: orderDetail.greetingMessage,
-          instructions: orderDetail.instructions,
-          instructions2: orderDetail.instructions2,
-          payment: orderDetail.payment as any,
-          onfleetTaskId: orderDetail.onfleetTaskId,
-        },
-        create: {
-          orderId: orderDetail.orderId,
-          orderNumber: orderDetail.orderNumber,
-          orderStatus: orderDetail.orderStatus,
-          orderType: orderDetail.orderType,
-          hasNotes: orderDetail.hasNotes,
-          deliverTo: orderDetail.deliverTo as any,
-          pickup: orderDetail.pickup as any,
-          billTo: orderDetail.billTo as any,
-          delivery: orderDetail.delivery as any,
-          orderPlaced: orderDetail.orderPlaced as any,
-          products: orderDetail.products as any,
-          pricing: orderDetail.pricing as any,
-          greetingMessage: orderDetail.greetingMessage,
-          instructions: orderDetail.instructions,
-          instructions2: orderDetail.instructions2,
-          payment: orderDetail.payment as any,
-          onfleetTaskId: orderDetail.onfleetTaskId,
-        },
+        update: data,
+        create: { orderNumber: orderDetail.orderNumber, ...data },
       });
 
       loggingService.debug(`Order ${orderDetail.orderNumber} upserted successfully`);
@@ -109,7 +94,7 @@ export class OrdersRepository {
   /**
    * Get order by orderNumber
    */
-  async getOrderByOrderNumber(orderNumber: string): Promise<any | null> {
+  async getOrderByOrderNumber(orderNumber: string): Promise<Order | null> {
     try {
       return await this.prisma.order.findUnique({
         where: { orderNumber },
@@ -128,7 +113,7 @@ export class OrdersRepository {
   /**
    * Get order by orderId
    */
-  async getOrderByOrderId(orderId: string): Promise<any | null> {
+  async getOrderByOrderId(orderId: string): Promise<Order | null> {
     try {
       return await this.prisma.order.findFirst({
         where: { orderId },
@@ -147,7 +132,7 @@ export class OrdersRepository {
   /**
    * Get all orders
    */
-  async getAllOrders(): Promise<any[]> {
+  async getAllOrders(): Promise<Order[]> {
     try {
       return await this.prisma.order.findMany({
         orderBy: { createdAt: 'desc' },

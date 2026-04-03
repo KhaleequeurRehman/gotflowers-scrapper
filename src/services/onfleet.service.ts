@@ -72,10 +72,10 @@ export class OnfleetService {
       deliverTo.state,
       deliverTo.zip,
     ].filter(Boolean);
-    const unparsedAddress = addressParts.join(', ');
+    const unparsedAddress = addressParts.join(', ') || 'N/A';
 
     // Name
-    const name = deliverTo.name;
+    const name = deliverTo.name || 'N/A';
 
     // Phone priority: cellPhone → homePhone → workPhone, strip non-digits, fallback to default if invalid
     const rawPhone = deliverTo.cellPhone || deliverTo.homePhone || deliverTo.workPhone;
@@ -88,14 +88,15 @@ export class OnfleetService {
 
     // Combine delivery instructions
     const notesParts = [order.instructions, order.instructions2].filter(Boolean);
-    const notes = notesParts.join('\n');
+    const notesBody = notesParts.join('\n');
+    const notes = `Order Number: ${order.orderNumber}\nNotes: ${notesBody}`;
 
     // Metadata
     const metadata: OnfleetMetadata[] = [
-      { name: 'orderId',      type: 'string', value: order.orderId,      visibility: ['dashboard'] },
-      { name: 'orderNumber',  type: 'string', value: order.orderNumber,  visibility: ['dashboard'] },
-      { name: 'deliveryDate', type: 'string', value: delivery.date,      visibility: ['dashboard'] },
-      { name: 'deliveryTime', type: 'string', value: delivery.time,      visibility: ['dashboard'] },
+      { name: 'orderId',      type: 'string', value: order.orderId      || 'N/A', visibility: ['dashboard'] },
+      { name: 'orderNumber',  type: 'string', value: order.orderNumber  || 'N/A', visibility: ['dashboard'] },
+      { name: 'deliveryDate', type: 'string', value: delivery.date      || 'N/A', visibility: ['dashboard'] },
+      { name: 'deliveryTime', type: 'string', value: delivery.time      || 'N/A', visibility: ['dashboard'] },
     ];
 
     return {
@@ -109,7 +110,7 @@ export class OnfleetService {
           skipSMSNotifications: false,
         },
       ],
-      ...(notes ? { notes } : {}),
+      notes,
       metadata,
     };
   }

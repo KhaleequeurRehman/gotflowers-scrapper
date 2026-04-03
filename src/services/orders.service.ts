@@ -2,7 +2,6 @@
 // Orchestrates API calls, parsing, validation, and file saving
 
 import { Page } from 'playwright';
-import { format } from 'date-fns';
 import { ApiClientService } from './api-client.service';
 import { loggingService } from './logging.service';
 import { Order, ScrapingResult, ApiFilters, OrderDetail, OrderDetailApiResponse } from '../types/order.types';
@@ -104,7 +103,7 @@ export class OrdersService {
       
       // Execute JavaScript to show manage_orders menu
       await page.evaluate(() => {
-        (window as any).show_top_menu('manage_orders');
+        (window as unknown as { show_top_menu: (menu: string) => void }).show_top_menu('manage_orders');
       });
       loggingService.debug('Manage orders menu triggered');
       
@@ -194,182 +193,85 @@ export class OrdersService {
   private transformOrderStatus(status: string): string {
     const statusMap: Record<string, string> = {
       '1': 'New',
+      '0': 'Cancelled',
     };
     return statusMap[status] || status;
   }
 
   /**
-   * Transforms payment method code to human-readable text
-   */
-  private transformPaymentMethod(method: string): string {
-    const methodMap: Record<string, string> = {
-      '1': 'Credit Card',
-      '2': 'House',
-      '-8': 'Imported Transaction',
-    };
-    return methodMap[method] || method;
-  }
-
-  /**
    * Constructs delivery time string from API data
    */
-  private constructDeliveryTime(data: Record<string, any>): string {
-    const when = data.delivery_time_when || '';
-    
-    if (when === '5') {
-      return 'Anytime';
-    }
-    
-    if (when === '2') {
-      const hour = data.delivery_time_hour || '';
-      const minute = data.delivery_time_minute || '';
-      const meridiem = data.delivery_time_meridiem || '';
-      return `At ${hour}:${minute} ${meridiem}`;
-    }
-    
-    if (when === '8') {
-      const hour = data.delivery_time_hour || '';
-      const minute = data.delivery_time_minute || '';
-      const meridiem = data.delivery_time_meridiem || '';
-      const hour2 = data.delivery_time_hour2 || '';
-      const minute2 = data.delivery_time_minute2 || '';
-      const meridiem2 = data.delivery_time_meridiem2 || '';
-      return `Between ${hour}:${minute} ${meridiem} and ${hour2}:${minute2} ${meridiem2}`;
-    }
-    
-    return '';
-  }
+  private constructDeliveryTime(data: Record<string, unknown>): string {
+      const when = data.delivery_time_when || '';
+      const hour = String(data.delivery_time_hour || '');
+      const minute = String(data.delivery_time_minute || '');
+      const meridiem = String(data.delivery_time_meridiem || '');
+      const hour2 = String(data.delivery_time_hour2 || '');
+      const minute2 = String(data.delivery_time_minute2 || '');
+      const meridiem2 = String(data.delivery_time_meridiem2 || '');
 
-  /**
-   * Extracts last 4 digits from payment HTML
-   */
-  private extractLast4(html: string): string {
-    const match = html.match(/\*+(\d{4})/);
-    return match ? match[1] : '';
-  }
+      if (when === '5') return 'Anytime';
+      if (when === '8') return `Between ${hour}:${minute} ${meridiem} and ${hour2}:${minute2} ${meridiem2}`;
+      // when === '2', '6', or any other value — use available time fields
+      if (hour && hour2) return `Between ${hour}:${minute} ${meridiem} and ${hour2}:${minute2} ${meridiem2}`;
+      if (hour) return `At ${hour}:${minute} ${meridiem}`;
+      return 'N/A';
+    }
+
 
   /**
    * Parses order detail API response into OrderDetail object
    */
   private parseOrderDetail(orderId: string, response: OrderDetailApiResponse): OrderDetail {
-    try {
-      const data = response.data;
+        try {
+          const data = response.data;
 
-      // Transform epoch to date and time
-      const buydate = parseInt(String(data.buydate || '0'), 10);
-      const orderPlacedDate = buydate > 0 ? format(new Date(buydate * 1000), 'MM/dd/yyyy') : '';
-      const orderPlacedTime = buydate > 0 ? format(new Date(buydate * 1000), 'hh:mm a') : '';
+          const orderDetail: OrderDetail = {
+            orderId: String(data.id || orderId),
+            orderNumber: String(data.pordernum || ''),
+            orderStatus: this.transformOrderStatus(String(data.order_status || '')),
 
-      // Parse products
-      const products = (data.products || []).map((product: any) => ({
-        id: String(product.id || ''),
-        name: String(product.name || ''),
-        sku: String(product.sku || ''),
-        quantity: String(product.quantity || ''),
-        unitPrice: String(product.price || ''),
-        discount: String(product.discount_amount || ''),
-        totalPrice: String(product.total_price || ''),
-        upgrade: String(product.upgrade_label || ''),
-        thumbnail: String(product.thumbnail || ''),
-      }));
+            deliverTo: {
+              name: String(data.delfullname || ''),
+              address1: String(data.deladd1 || ''),
+              address2: String(data.deladd2 || ''),
+              city: String(data.delcity || ''),
+              state: String(data.delstate || ''),
+              zip: String(data.delzip || ''),
+              homePhone: String(data.deltel || ''),
+              cellPhone: String(data.delcell || ''),
+              workPhone: String(data.delwork || ''),
+              email: String(data.delemail || ''),
+            },
 
-      // Calculate subtotal
-      const subtotal = products.reduce((sum: number, p: any) => {
-        return sum + parseFloat(p.totalPrice || '0');
-      }, 0).toFixed(2);
+            delivery: {
+              date: String(data.deldate || ''),
+              time: this.constructDeliveryTime(data),
+            },
 
-      const orderDetail: OrderDetail = {
-        orderId: String(data.id || orderId),
-        orderNumber: String(data.pordernum || ''),
-        orderStatus: this.transformOrderStatus(String(data.order_status || '')),
-        orderType: String(data.desttype || ''),
-        hasNotes: String(data.i_has_notes || '0'),
-        
-        deliverTo: {
-          name: String(data.delfullname || ''),
-          careOf: String(data.delcare || ''),
-          address1: String(data.deladd1 || ''),
-          address2: String(data.deladd2 || ''),
-          city: String(data.delcity || ''),
-          state: String(data.delstate || ''),
-          zip: String(data.delzip || ''),
-          country: String(data.countrycode || ''),
-          homePhone: String(data.deltel || ''),
-          cellPhone: String(data.delcell || ''),
-          workPhone: String(data.delwork || ''),
-          email: String(data.delemail || ''),
-        },
-        
-        pickup: {
-          name: String(data.pickup_name || ''),
-          phone: String(data.pickup_cell || ''),
-        },
-        
-        billTo: {
-          name: String(data.buyerfull || ''),
-          careOf: String(data.buyercare || ''),
-          address1: String(data.buyeradd1 || ''),
-          address2: String(data.buyeradd2 || ''),
-          city: String(data.buyercity || ''),
-          state: String(data.buyerstate || ''),
-          zip: String(data.buyerzip || ''),
-          country: String(data.buyercountry || ''),
-          email: String(data.buyeremail || ''),
-          homePhone: String(data.buyertel || ''),
-          workPhone: String(data.buywork || ''),
-          cellPhone: String(data.buycell || ''),
-        },
-        
-        delivery: {
-          date: String(data.deldate || ''),
-          type: String(data.desttype || ''),
-          time: this.constructDeliveryTime(data),
-        },
-        
-        orderPlaced: {
-          station: String(data.station_id || ''),
-          employee: String(data.employee || ''),
-          date: orderPlacedDate,
-          time: orderPlacedTime,
-        },
-        
-        products,
-        
-        pricing: {
-          subtotal,
-          deliveryFees: String(data.deltotal || ''),
-          salesTax: String(data.salestax || ''),
-          total: String(data.total || ''),
-        },
-        
-        greetingMessage: String(data.cardmsg || ''),
-        instructions: String(data.delinst || ''),
-        instructions2: String(data.delinst2 || ''),
-        onfleetTaskId: '', // set after successful Onfleet task creation
-        
-        payment: {
-          method: this.transformPaymentMethod(String(data.payment_type || '')),
-          last4: this.extractLast4(response.html || ''),
-          houseAccountName: String(data.houseacct_name || ''),
-          houseAccountNumber: String(data.houseacct_num || ''),
-          houseAccountContact: String(data.houseacct_contact || ''),
-          houseAccountContactNumber: String(data.houseacct_contact_number || ''),
-          houseAccountAuthority: String(data.houseacct_approving_authority || ''),
-        },
-      };
+            pricing: {
+              total: String(data.total || ''),
+            },
 
-      // Validate with Zod schema
-      return OrderDetailSchema.parse(orderDetail) as OrderDetail;
-    } catch (error) {
-      throw new ApplicationError(
-        'Failed to parse order detail',
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.VALIDATION_ERROR,
-        false,
-        { orderId, error }
-      );
-    }
-  }
+            greetingMessage: String(data.cardmsg || ''),
+            instructions: String(data.delinst || ''),
+            instructions2: String(data.delinst2 || ''),
+            onfleetTaskId: '',
+          };
+
+          return OrderDetailSchema.parse(orderDetail) as OrderDetail;
+        } catch (error) {
+          throw new ApplicationError(
+            'Failed to parse order detail',
+            HTTP_STATUS.INTERNAL_SERVER_ERROR,
+            ERROR_CODES.VALIDATION_ERROR,
+            false,
+            { orderId, error }
+          );
+        }
+      }
+
+
 
   /**
    * Fetches and processes order details for all orders

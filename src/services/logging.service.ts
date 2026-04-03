@@ -77,21 +77,17 @@ class LoggingService {
     totalOrders: number,
     startedAt: Date,
     completedAt: Date,
-    context?: Record<string, unknown>
+    scrapeDate: string
   ): Promise<void> {
     try {
       await this.logsRepository.create({
         status: SCRAPE_STATUS.SUCCESS,
         totalOrders,
+        scrapeDate,
         startedAt,
         completedAt,
-        context,
       });
-      
-      this.info('Scrape run logged to database', {
-        status: SCRAPE_STATUS.SUCCESS,
-        totalOrders,
-      });
+      this.info('Scrape run logged to database', { status: SCRAPE_STATUS.SUCCESS, totalOrders });
     } catch (error) {
       this.error('Failed to log successful scrape to database', {
         error: error instanceof Error ? error.message : 'Unknown',
@@ -107,23 +103,19 @@ class LoggingService {
     errorCode: string,
     startedAt: Date,
     completedAt: Date,
-    context?: Record<string, unknown>
+    scrapeDate: string
   ): Promise<void> {
     try {
       await this.logsRepository.create({
         status: SCRAPE_STATUS.ERROR,
         totalOrders: 0,
+        scrapeDate,
         errorMessage,
         errorCode,
         startedAt,
         completedAt,
-        context,
       });
-      
-      this.info('Scrape error logged to database', {
-        status: SCRAPE_STATUS.ERROR,
-        errorCode,
-      });
+      this.info('Scrape error logged to database', { status: SCRAPE_STATUS.ERROR, errorCode });
     } catch (error) {
       this.error('Failed to log scrape error to database', {
         error: error instanceof Error ? error.message : 'Unknown',

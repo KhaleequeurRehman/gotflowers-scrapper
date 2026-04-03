@@ -12,39 +12,42 @@ generator client {
 
 model ScrapeLog {
   id            String   @id @default(uuid())
-  status        String   // 'success' | 'error'
-  totalOrders   Int      @default(0)
-  errorMessage  String?
-  errorCode     String?
-  context       Json?    // Additional metadata
-  startedAt     DateTime
-  completedAt   DateTime
-  createdAt     DateTime @default(now())
-  
+  status        String
+  totalOrders   Int      @default(0) @map("total_orders")
+  scrapeDate    String   @map("scrape_date")
+  errorMessage  String?  @map("error_message")
+  errorCode     String?  @map("error_code")
+  startedAt     DateTime @map("started_at")
+  completedAt   DateTime @map("completed_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+
   @@map("scraping_logs")
 }
 
 model Order {
-  id                Int      @id @default(autoincrement())
-  orderId           String
-  orderNumber       String   @unique
-  orderStatus       String
-  orderType         String
-  hasNotes          String
-  deliverTo         Json
-  pickup            Json
-  billTo            Json
-  delivery          Json
-  orderPlaced       Json
-  products          Json
-  pricing           Json
-  greetingMessage   String   @db.Text
-  instructions      String   @db.Text
-  instructions2     String   @db.Text
-  payment           Json
-  onfleetTaskId     String
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-  
+  id               Int      @id @default(autoincrement())
+  orderId          String   @map("order_id")
+  orderNumber      String   @unique @map("order_number")
+  orderStatus      String   @map("order_status")
+  recipientName    String   @map("recipient_name")
+  recipientPhone   String   @map("recipient_phone")
+  recipientEmail   String   @map("recipient_email")
+  deliveryAddress1 String   @map("delivery_address1")
+  deliveryAddress2 String   @map("delivery_address2")
+  deliveryCity     String   @map("delivery_city")
+  deliveryState    String   @map("delivery_state")
+  deliveryZip      String   @map("delivery_zip")
+  deliveryDate     String   @map("delivery_date")
+  deliveryTime     String   @map("delivery_time")
+  totalAmount      String   @map("total_amount")
+  greetingMessage  String   @map("greeting_message") @db.Text
+  instructions     String   @db.Text
+  instructions2    String   @db.Text
+  onfleetTaskId    String   @map("onfleet_task_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@index([orderId])
+  @@index([deliveryDate])
   @@map("orders")
 }

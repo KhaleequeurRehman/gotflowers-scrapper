@@ -149,7 +149,7 @@ class GotFlowersScraper {
         result.totalRows ?? result.totalOrders,
         startedAt,
         completedAt,
-        { scrapedAt: result.scrapedAt, scrapeDate }
+        scrapeDate
       );
 
       loggingService.info('Scraping run completed successfully', {
@@ -175,7 +175,7 @@ class GotFlowersScraper {
         appError.errorCode,
         startedAt,
         completedAt,
-        appError.context
+        new Date().toISOString().split('T')[0]
       );
 
       loggingService.error('Scraping run failed', {
