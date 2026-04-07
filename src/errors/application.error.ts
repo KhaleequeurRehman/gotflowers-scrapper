@@ -1,6 +1,3 @@
-// Single custom error class for all application errors
-// Replaces generic Error throughout the application
-
 export class ApplicationError extends Error {
   public readonly statusCode: number;
   public readonly errorCode: string;
@@ -16,25 +13,18 @@ export class ApplicationError extends Error {
     contextOrError?: Record<string, unknown> | unknown
   ) {
     super(message);
-    
     this.name = 'ApplicationError';
     this.statusCode = statusCode;
     this.errorCode = errorCode;
     this.isRetryable = isRetryable;
     this.timestamp = new Date();
 
-    // Smart context handling - accepts both context object or error
     if (contextOrError instanceof Error) {
-      this.context = {
-        message: contextOrError.message,
-        name: contextOrError.name,
-        stack: contextOrError.stack,
-      };
+      this.context = { message: contextOrError.message, name: contextOrError.name, stack: contextOrError.stack };
     } else if (contextOrError !== undefined && contextOrError !== null) {
       this.context = contextOrError as Record<string, unknown>;
     }
 
-    // Maintains proper stack trace for where error was thrown
     Error.captureStackTrace(this, this.constructor);
   }
 

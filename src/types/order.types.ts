@@ -1,5 +1,3 @@
-// Order related types
-
 export interface Order {
   orderId: string;
   orderNumber: string;
@@ -18,7 +16,7 @@ export interface ScrapingResult {
   orders: Order[];
   scrapedAt: string;
   totalOrders: number;
-  totalRows?: number; // cumulative total from API, used for incremental offset tracking
+  totalRows?: number;
   error?: string;
 }
 
@@ -72,6 +70,12 @@ export interface OrderDetail {
     cellPhone: string;
     workPhone: string;
     email: string;
+  };
+
+  billTo: {
+    name: string;
+    email: string;
+    phone: string;
   };
 
   delivery: {

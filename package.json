@@ -21,11 +21,10 @@
   "license": "ISC",
   "dependencies": {
     "@prisma/client": "^5.22.0",
-    "date-fns": "^4.1.0",
     "dotenv": "^16.4.5",
     "playwright": "^1.42.1",
-    "uuid": "^13.0.0",
     "winston": "^3.11.0",
+    "winston-daily-rotate-file": "^5.0.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {

@@ -1,8 +1,5 @@
-// Zod validation schemas for orders and API responses
-
 import { z } from 'zod';
 
-// Order schema
 export const OrderSchema = z.object({
   orderId: z.string().min(1, 'Order ID is required'),
   orderNumber: z.string().min(1, 'Order number is required'),
@@ -16,7 +13,6 @@ export const OrderSchema = z.object({
   price: z.string().optional(),
 });
 
-// API response schema
 export const ApiResponseSchema = z.object({
   data: z.object({
     columns_info: z.unknown().optional(),
@@ -27,19 +23,6 @@ export const ApiResponseSchema = z.object({
   }),
 });
 
-// Array of orders schema
-export const OrdersArraySchema = z.array(OrderSchema);
-
-// Scraping result schema
-export const ScrapingResultSchema = z.object({
-  success: z.boolean(),
-  orders: OrdersArraySchema,
-  scrapedAt: z.string(),
-  totalOrders: z.number(),
-  error: z.string().optional(),
-});
-
-// Order detail schema - all fields default to empty string if missing
 export const OrderDetailSchema = z.object({
   orderId: z.string().default(''),
   orderNumber: z.string().default(''),
@@ -58,6 +41,12 @@ export const OrderDetailSchema = z.object({
     email: z.string().default(''),
   }),
 
+  billTo: z.object({
+    name: z.string().default(''),
+    email: z.string().default(''),
+    phone: z.string().default(''),
+  }),
+
   delivery: z.object({
     date: z.string().default(''),
     time: z.string().default(''),
@@ -72,9 +61,3 @@ export const OrderDetailSchema = z.object({
   instructions2: z.string().default(''),
   onfleetTaskId: z.string().default(''),
 });
-
-// Type inference from schemas
-export type OrderValidated = z.infer<typeof OrderSchema>;
-export type ApiResponseValidated = z.infer<typeof ApiResponseSchema>;
-export type ScrapingResultValidated = z.infer<typeof ScrapingResultSchema>;
-export type OrderDetailValidated = z.infer<typeof OrderDetailSchema>;

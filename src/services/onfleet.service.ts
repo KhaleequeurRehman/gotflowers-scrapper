@@ -10,6 +10,7 @@ import { getErrorMessage } from '../utils/error.util';
 import { OrderDetail } from '../types/order.types';
 import {
   OnfleetCreateTaskPayload,
+  OnfleetCustomField,
   OnfleetMetadata,
   OnfleetTask,
   OnfleetTaskResult,
@@ -64,15 +65,8 @@ export class OnfleetService {
   private buildTaskPayload(order: OrderDetail): OnfleetCreateTaskPayload {
     const { deliverTo, delivery } = order;
 
-    // Address
-    const addressParts = [
-      deliverTo.address1,
-      deliverTo.address2,
-      deliverTo.city,
-      deliverTo.state,
-      deliverTo.zip,
-    ].filter(Boolean);
-    const unparsedAddress = addressParts.join(', ') || 'N/A';
+    // Address — address2 goes as apartment field, excluded from unparsed
+    const unparsedAddress = `${deliverTo.address1}, ${deliverTo.city}, ${deliverTo.state} ${deliverTo.zip}` || 'N/A';
 
     // Name
     const name = deliverTo.name || 'N/A';
@@ -80,7 +74,7 @@ export class OnfleetService {
     // Phone priority: cellPhone → homePhone → workPhone, strip non-digits, fallback to default if invalid
     const rawPhone = deliverTo.cellPhone || deliverTo.homePhone || deliverTo.workPhone;
     const digitsOnly = rawPhone.replace(/\D/g, '');
-    const phone = digitsOnly.length >= 10 ? digitsOnly : '12345678910';
+    const phone = digitsOnly.length >= 10 ? digitsOnly : '2127272800';
 
     if (digitsOnly.length < 10) {
       loggingService.warn(`Order ${order.orderNumber} — no valid phone found, using default`);
@@ -97,11 +91,17 @@ export class OnfleetService {
       { name: 'orderNumber',  type: 'string', value: order.orderNumber  || 'N/A', visibility: ['dashboard'] },
       { name: 'deliveryDate', type: 'string', value: delivery.date      || 'N/A', visibility: ['dashboard'] },
       { name: 'deliveryTime', type: 'string', value: delivery.time      || 'N/A', visibility: ['dashboard'] },
+      { name: 'senderName',   type: 'string', value: order.billTo.name  || 'N/A', visibility: ['dashboard'] },
+      { name: 'senderEmail',  type: 'string', value: order.billTo.email || 'N/A', visibility: ['dashboard'] },
+      { name: 'senderPhone',  type: 'string', value: order.billTo.phone || 'N/A', visibility: ['dashboard'] },
     ];
 
     return {
       destination: {
-        address: { unparsed: unparsedAddress },
+        address: {
+          unparsed: unparsedAddress,
+          ...(deliverTo.address2 && deliverTo.address2.trim() !== '' ? { apartment: deliverTo.address2 } : {}),
+        },
       },
       recipients: [
         {
@@ -112,6 +112,10 @@ export class OnfleetService {
       ],
       notes,
       metadata,
+      customFields: [
+        { key: 'orderNumber', value: order.orderNumber },
+        { key: 'deliveryDate', value: delivery.date || 'N/A' },
+      ] as OnfleetCustomField[],
     };
   }
 

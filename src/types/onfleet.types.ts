@@ -1,5 +1,3 @@
-// Onfleet API types
-
 export interface OnfleetMetadata {
   name: string;
   type: 'string' | 'number' | 'boolean' | 'object' | 'array';
@@ -9,6 +7,7 @@ export interface OnfleetMetadata {
 
 export interface OnfleetAddress {
   unparsed: string;
+  apartment?: string;
 }
 
 export interface OnfleetDestination {
@@ -23,11 +22,17 @@ export interface OnfleetRecipient {
   skipSMSNotifications?: boolean;
 }
 
+export interface OnfleetCustomField {
+  key: string;
+  value: string | number | boolean;
+}
+
 export interface OnfleetCreateTaskPayload {
   destination: OnfleetDestination;
   recipients: [OnfleetRecipient];
   notes?: string;
   metadata?: OnfleetMetadata[];
+  customFields?: OnfleetCustomField[];
 }
 
 export interface OnfleetTask {

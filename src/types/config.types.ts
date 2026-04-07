@@ -1,5 +1,3 @@
-// Configuration types
-
 export interface GotFlowersConfig {
   url: string;
   email: string;
@@ -8,14 +6,17 @@ export interface GotFlowersConfig {
 
 export interface ScraperConfig {
   headless: boolean;
-  timeout: number;
   retryAttempts: number;
   retryDelay: number;
 }
 
-export interface OutputConfig {
-  directory: string;
-  filename: string;
+export interface AppConfig {
+  gotflowers: GotFlowersConfig;
+  scraper: ScraperConfig;
+  database: DatabaseConfig;
+  onfleet: OnfleetConfig;
+  logLevel: string;
+  logRetentionDays: string;
 }
 
 export interface DatabaseConfig {
@@ -24,13 +25,4 @@ export interface DatabaseConfig {
 
 export interface OnfleetConfig {
   apiKey: string;
-}
-
-export interface AppConfig {
-  gotflowers: GotFlowersConfig;
-  scraper: ScraperConfig;
-  output: OutputConfig;
-  database: DatabaseConfig;
-  onfleet: OnfleetConfig;
-  logLevel: string;
 }

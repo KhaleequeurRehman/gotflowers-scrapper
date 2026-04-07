@@ -1,5 +1,3 @@
-// Database related types
-
 export interface CreateScrapeLogInput {
   status: string;
   totalOrders: number;

@@ -1,6 +1,3 @@
-// Orders repository - Database operations for orders
-// Handles CRUD operations with deduplication
-
 import { PrismaClient, Order } from '@prisma/client';
 import { OrderDetail } from '../../types/order.types';
 import { loggingService } from '../../services/logging.service';
@@ -15,10 +12,6 @@ export class OrdersRepository {
     this.prisma = prisma;
   }
 
-  /**
-   * Upserts order with onfleetTaskId
-   * Only called after successful Onfleet task creation
-   */
   async upsertOrder(orderDetail: OrderDetail): Promise<void> {
     try {
       const data = {
@@ -39,6 +32,9 @@ export class OrdersRepository {
         instructions: orderDetail.instructions,
         instructions2: orderDetail.instructions2,
         onfleetTaskId: orderDetail.onfleetTaskId,
+        billToName: orderDetail.billTo.name,
+        billToEmail: orderDetail.billTo.email,
+        billToPhone: orderDetail.billTo.phone,
       };
 
       await this.prisma.order.upsert({
@@ -49,102 +45,49 @@ export class OrdersRepository {
 
       loggingService.debug(`Order ${orderDetail.orderNumber} upserted successfully`);
     } catch (error) {
-      throw new ApplicationError(
-        `Failed to upsert order: ${getErrorMessage(error)}`,
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.DATABASE_ERROR,
-        false,
-        { orderNumber: orderDetail.orderNumber, error }
-      );
+      throw new ApplicationError(`Failed to upsert order: ${getErrorMessage(error)}`, HTTP_STATUS.INTERNAL_SERVER_ERROR, ERROR_CODES.DATABASE_ERROR, false, { orderNumber: orderDetail.orderNumber, error });
     }
   }
 
-  /**
-   * Deletes orders created today whose orderNumber is not in the provided list
-   * Used to sync DB when API count drops (cancellations)
-   */
   async deleteOrdersNotInForToday(orderNumbers: string[]): Promise<number> {
     try {
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
-
       const endOfDay = new Date();
       endOfDay.setHours(23, 59, 59, 999);
 
       const result = await this.prisma.order.deleteMany({
-        where: {
-          createdAt: { gte: startOfDay, lte: endOfDay },
-          orderNumber: { notIn: orderNumbers },
-        },
+        where: { createdAt: { gte: startOfDay, lte: endOfDay }, orderNumber: { notIn: orderNumbers } },
       });
 
       loggingService.info(`Deleted ${result.count} cancelled orders from DB`);
       return result.count;
     } catch (error) {
-      throw new ApplicationError(
-        `Failed to delete cancelled orders: ${getErrorMessage(error)}`,
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.DATABASE_ERROR,
-        false,
-        error
-      );
+      throw new ApplicationError(`Failed to delete cancelled orders: ${getErrorMessage(error)}`, HTTP_STATUS.INTERNAL_SERVER_ERROR, ERROR_CODES.DATABASE_ERROR, false, error);
     }
   }
 
-  /**
-   * Get order by orderNumber
-   */
   async getOrderByOrderNumber(orderNumber: string): Promise<Order | null> {
     try {
-      return await this.prisma.order.findUnique({
-        where: { orderNumber },
-      });
+      return await this.prisma.order.findUnique({ where: { orderNumber } });
     } catch (error) {
-      throw new ApplicationError(
-        `Failed to get order: ${getErrorMessage(error)}`,
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.DATABASE_ERROR,
-        false,
-        { orderNumber, error }
-      );
+      throw new ApplicationError(`Failed to get order: ${getErrorMessage(error)}`, HTTP_STATUS.INTERNAL_SERVER_ERROR, ERROR_CODES.DATABASE_ERROR, false, { orderNumber, error });
     }
   }
 
-  /**
-   * Get order by orderId
-   */
   async getOrderByOrderId(orderId: string): Promise<Order | null> {
     try {
-      return await this.prisma.order.findFirst({
-        where: { orderId },
-      });
+      return await this.prisma.order.findFirst({ where: { orderId } });
     } catch (error) {
-      throw new ApplicationError(
-        `Failed to get order: ${getErrorMessage(error)}`,
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.DATABASE_ERROR,
-        false,
-        { orderId, error }
-      );
+      throw new ApplicationError(`Failed to get order: ${getErrorMessage(error)}`, HTTP_STATUS.INTERNAL_SERVER_ERROR, ERROR_CODES.DATABASE_ERROR, false, { orderId, error });
     }
   }
 
-  /**
-   * Get all orders
-   */
   async getAllOrders(): Promise<Order[]> {
     try {
-      return await this.prisma.order.findMany({
-        orderBy: { createdAt: 'desc' },
-      });
+      return await this.prisma.order.findMany({ orderBy: { createdAt: 'desc' } });
     } catch (error) {
-      throw new ApplicationError(
-        `Failed to get all orders: ${getErrorMessage(error)}`,
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.DATABASE_ERROR,
-        false,
-        error
-      );
+      throw new ApplicationError(`Failed to get all orders: ${getErrorMessage(error)}`, HTTP_STATUS.INTERNAL_SERVER_ERROR, ERROR_CODES.DATABASE_ERROR, false, error);
     }
   }
 }
