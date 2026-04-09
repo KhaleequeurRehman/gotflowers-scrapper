@@ -4,7 +4,7 @@
   "description": "Production-ready browser automation service for GotFlowers POS admin portal",
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc",
+    "build": "prisma generate && tsc",
     "dev": "ts-node src/index.ts",
     "start": "node dist/index.js",
     "start:visible": "HEADLESS=false npm run dev",
