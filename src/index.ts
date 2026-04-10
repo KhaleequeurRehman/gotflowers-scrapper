@@ -167,8 +167,14 @@ export * from './types/order.types';
 export { config } from './config/environment.config';
 
 if (require.main === module) {
-  main().catch((error) => {
-    loggingService.error('Unhandled error', { error: getErrorMessage(error) });
-    process.exit(1);
-  });
+  main()
+    .then(() => {
+      loggingService.info('Run complete. Container staying alive...');
+      // Keep process alive so Back4App does not restart the container
+      setInterval(() => { loggingService.info('Container alive...'); }, 1000 * 60 * 30);
+    })
+    .catch((error) => {
+      loggingService.error('Unhandled error', { error: getErrorMessage(error) });
+      process.exit(1);
+    });
 }

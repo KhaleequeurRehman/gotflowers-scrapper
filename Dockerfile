@@ -19,5 +19,7 @@ RUN npm prune --production
 ENV NODE_ENV=production
 ENV HEADLESS=true
 
+EXPOSE 3000
+
 # Run migrations then start the app
 CMD ["npm", "start"]
