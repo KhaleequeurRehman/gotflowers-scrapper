@@ -3,9 +3,8 @@ FROM mcr.microsoft.com/playwright:v1.42.1-jammy
 
 WORKDIR /app
 
-# Copy package files first for better layer caching
-COPY package*.json ./
-COPY prisma ./prisma/
+# Copy all source files first
+COPY . .
 
 # Install all dependencies (including devDeps needed for build)
 RUN npm ci
@@ -15,9 +14,6 @@ RUN npm run build
 
 # Prune devDependencies after build
 RUN npm prune --production
-
-# Copy compiled source
-COPY . .
 
 # Set production env
 ENV NODE_ENV=production
