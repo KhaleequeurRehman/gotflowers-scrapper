@@ -12,6 +12,7 @@ import { config } from './config/environment.config';
 import { OrdersRepository } from './database/repositories/orders.repository';
 import { LogsRepository } from './database/repositories/logs.repository';
 import { prisma } from './config/database.config';
+import http from 'http';
 
 class GotFlowersScraper {
   private authService: AuthService | null = null;
@@ -167,10 +168,15 @@ export * from './types/order.types';
 export { config } from './config/environment.config';
 
 if (require.main === module) {
+  // Health check server for Back4App
+  http.createServer((_, res) => {
+    res.writeHead(200);
+    res.end('ok');
+  }).listen(3000);
+
   main()
     .then(() => {
       loggingService.info('Run complete. Container staying alive...');
-      // Keep process alive so Back4App does not restart the container
       setInterval(() => { loggingService.info('Container alive...'); }, 1000 * 60 * 30);
     })
     .catch((error) => {
