@@ -9,6 +9,9 @@ COPY . .
 # Install all dependencies (including devDeps needed for build)
 RUN npm ci
 
+# Install Playwright Chromium browser binary
+RUN npx playwright install chromium
+
 # Build: generates Prisma client + compiles TypeScript
 RUN npm run build
 
