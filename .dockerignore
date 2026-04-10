@@ -1,0 +1,9 @@
+node_modules
+dist
+logs
+screenshots
+output
+.env
+.git
+*.zip
+README.md

@@ -6,9 +6,7 @@
   "scripts": {
     "build": "prisma generate && tsc",
     "dev": "ts-node src/index.ts",
-    "start": "node dist/index.js",
-    "start:visible": "HEADLESS=false npm run dev",
-    "lint": "eslint src/**/*.ts",
+    "start": "npx prisma migrate deploy && node dist/index.js",
     "clean": "rm -rf dist"
   },
   "keywords": [
@@ -23,13 +21,13 @@
     "@prisma/client": "^5.22.0",
     "dotenv": "^16.4.5",
     "playwright": "^1.42.1",
+    "prisma": "^5.22.0",
     "winston": "^3.11.0",
     "winston-daily-rotate-file": "^5.0.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {
     "@types/node": "^20.11.24",
-    "prisma": "^5.22.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.3.3"
   },

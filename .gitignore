@@ -20,6 +20,11 @@ output/
 logs/
 *.log
 
+#zip files
+gotflower-scrape-app.zip
+delete-all-tasks.js
+delete-tasks.js
+
 # Screenshots
 screenshots/
 
