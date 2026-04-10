@@ -1,116 +1,73 @@
-# GotFlowers POS Admin Scraper
+# GotFlowers Scraper
 
-A production-ready browser automation service for extracting order data from the GotFlowers POS admin portal.
+Browser automation service that scrapes orders from the GotFlowers POS admin portal, creates Onfleet delivery tasks, and persists order data to a PostgreSQL database.
 
-## Features
+## What it does
 
-- Automated login to GotFlowers admin portal
-- Order data extraction (order number, buyer name, phone, address, dates)
-- Retry mechanism with configurable attempts
-- JSON file output with timestamps
-- Optional cron scheduling for automated runs
-- Comprehensive logging
-- Headless/visible browser toggle
-- Clean modular architecture
+1. Logs into the GotFlowers admin portal via Playwright
+2. Fetches today's delivery orders incrementally (only new orders since last run)
+3. Fetches full order details for each new order
+4. Creates an Onfleet task for each order
+5. Saves orders to the database with the Onfleet task ID
+6. Cleans up scrape logs older than the configured retention period
 
 ## Project Structure
 
 ```
 src/
 ├── config/
-│   └── env.ts           # Environment configuration
-├── browser/
-│   └── playwright.ts    # Browser management
+│   ├── constants.config.ts     # App constants (timeouts, API URLs, error codes)
+│   ├── database.config.ts      # Prisma client singleton
+│   └── environment.config.ts   # Zod-validated env config
+├── database/
+│   └── repositories/
+│       ├── logs.repository.ts   # Scrape log DB operations
+│       └── orders.repository.ts # Order DB operations
+├── errors/
+│   └── application.error.ts    # Custom error class
+├── models/
+│   └── order.model.ts          # Zod validation schemas
 ├── services/
-│   ├── auth.service.ts  # Login/logout handling
-│   └── orders.service.ts # Orders business logic
-├── scrapers/
-│   └── orders.scraper.ts # DOM scraping logic
+│   ├── api-client.service.ts   # GotFlowers API calls
+│   ├── auth.service.ts         # Login/logout
+│   ├── browser.service.ts      # Playwright browser lifecycle
+│   ├── logging.service.ts      # Winston logger + DB log persistence
+│   ├── onfleet.service.ts      # Onfleet task creation and retrieval
+│   └── orders.service.ts       # Order fetch, parse, and orchestration
 ├── types/
-│   └── order.ts         # TypeScript interfaces
+│   ├── config.types.ts         # AppConfig interfaces
+│   ├── database.types.ts       # DB input types
+│   ├── onfleet.types.ts        # Onfleet API types
+│   └── order.types.ts          # Order interfaces
 ├── utils/
-│   ├── logger.ts        # Winston logger
-│   └── retry.ts         # Retry utility
-└── index.ts             # Main entry point
+│   ├── date.util.ts            # Date formatting helpers
+│   ├── error.util.ts           # Error message extraction
+│   ├── html.util.ts            # HTML cleaning
+│   └── retry.util.ts           # withRetry utility
+└── index.ts                    # Main orchestrator
 ```
 
 ## Prerequisites
 
 - Node.js >= 18.0.0
-- npm or yarn
+- PostgreSQL
+- Onfleet account with API key
 
 ## Installation
 
-1. Clone the repository:
-```bash
-cd gotflower-scrape
-```
-
-2. Install dependencies:
 ```bash
 npm install
-```
-
-3. Install Playwright browsers:
-```bash
 npx playwright install chromium
-```
-
-4. Create environment file:
-```bash
 cp .env.example .env
 ```
 
-5. Edit `.env` with your credentials:
-```env
-GOTFLOWERS_URL=https://admin.gotflowers.com
-GOTFLOWERS_EMAIL=your-email@example.com
-GOTFLOWERS_PASSWORD=your-password
-```
+Edit `.env` with your credentials, then run the database migration:
 
-## Usage
-
-### Development Mode
-
-Run with ts-node (no build required):
 ```bash
-npm run dev
+npx prisma migrate deploy
 ```
 
-### Production Mode
-
-Build and run:
-```bash
-npm run build
-npm start
-```
-
-### Run with Visible Browser
-
-For debugging, run with browser visible:
-```bash
-npm run start:visible
-```
-
-Or set in `.env`:
-```env
-HEADLESS=false
-```
-
-### Scheduled Mode
-
-Enable cron scheduling in `.env`:
-```env
-CRON_ENABLED=true
-CRON_SCHEDULE=*/5 * * * *  # Every 5 minutes
-```
-
-Then run:
-```bash
-npm start
-```
-
-## Configuration Options
+## Environment Variables
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -118,114 +75,22 @@ npm start
 | `GOTFLOWERS_EMAIL` | Login email | Required |
 | `GOTFLOWERS_PASSWORD` | Login password | Required |
 | `HEADLESS` | Run browser headless | `true` |
-| `TIMEOUT_MS` | Page timeout in ms | `30000` |
 | `RETRY_ATTEMPTS` | Max retry attempts | `3` |
-| `RETRY_DELAY_MS` | Delay between retries | `2000` |
-| `OUTPUT_DIR` | Output directory | `./output` |
-| `OUTPUT_FILENAME` | Output filename | `orders.json` |
-| `CRON_ENABLED` | Enable scheduling | `false` |
-| `CRON_SCHEDULE` | Cron expression | `*/5 * * * *` |
-| `LOG_LEVEL` | Log level | `info` |
+| `RETRY_DELAY_MS` | Delay between retries ms | `2000` |
+| `DATABASE_URL` | PostgreSQL connection string | Required |
+| `ONFLEET_API_KEY` | Onfleet API key | Required |
+| `LOG_LEVEL` | Winston log level | `info` |
+| `LOG_RETENTION_DAYS` | Log file retention | `7d` |
 
-## Output Format
+## Usage
 
-Orders are saved as JSON:
+```bash
+# Development
+npm run dev
 
-```json
-{
-  "success": true,
-  "orders": [
-    {
-      "orderNumber": "12345",
-      "buyerName": "John Doe",
-      "phone": "555-123-4567",
-      "deliveryAddress": "123 Main St, City, ST 12345",
-      "orderDate": "2024-01-15",
-      "deliveryDate": "2024-01-16"
-    }
-  ],
-  "scrapedAt": "2024-01-15T10:30:00.000Z",
-  "totalOrders": 1
-}
+# Production
+npm run build && npm start
+
+# Visible browser (for debugging)
+HEADLESS=false npm run dev
 ```
-
-## Programmatic Usage
-
-```typescript
-import { GotFlowersScraper } from './src';
-
-async function example() {
-  const scraper = new GotFlowersScraper();
-
-  await scraper.initialize();
-  const result = await scraper.run();
-
-  console.log(result.orders);
-
-  await scraper.cleanup();
-}
-```
-
-## Extending the Scraper
-
-### Adding New Scrapers
-
-1. Create a new scraper in `src/scrapers/`:
-```typescript
-// src/scrapers/products.scraper.ts
-import { Page } from 'playwright';
-
-export class ProductsScraper {
-  constructor(private page: Page) {}
-
-  async scrapeProducts() {
-    // Implementation
-  }
-}
-```
-
-2. Create a service in `src/services/`:
-```typescript
-// src/services/products.service.ts
-import { ProductsScraper } from '../scrapers/products.scraper';
-
-export class ProductsService {
-  // Implementation
-}
-```
-
-### Adjusting Selectors
-
-The scraper uses multiple selector strategies to handle different page structures. Update selectors in the respective scraper files if the portal changes.
-
-## Troubleshooting
-
-### Login Fails
-
-1. Verify credentials in `.env`
-2. Run with `HEADLESS=false` to see the browser
-3. Check logs in `./logs/`
-
-### No Orders Found
-
-1. Ensure you're logged in successfully
-2. Verify the orders page URL
-3. Update selectors if page structure changed
-
-### Timeout Errors
-
-Increase timeout:
-```env
-TIMEOUT_MS=60000
-```
-
-## Security Notes
-
-- Never commit `.env` file
-- Store credentials securely
-- Use environment variables in production
-- The scraper only reads data (no form submissions)
-
-## License
-
-ISC
